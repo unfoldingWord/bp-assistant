@@ -5,6 +5,10 @@
 //     [--limits ~/.claude/rate-limits.<uuid8>.json] [--stop-pct 60] [--judge haiku|jev|both] [--primary haiku|jev] \
 //     [--threshold 0.8] [--batch 20] [--limit N] [--model claude-sonnet-5-5] [--edits edits.jsonl] [--dry] BOOK [BOOK...]
 //
+// --model with a slash (openai/gpt-6.1-terra) writes through OpenRouter (D4
+// bake-off). Give each writer its own TN_MODERNIZE_DIR holding a copy of the
+// book's candidates.jsonl and extract.json, so results never mix.
+//
 // --edits: lines of {"ID", "template_id", "note"} with the exact text a reviewer
 // wants (a "ship, but tweak" verdict). Those rows replace any earlier result and
 // skip the model, but still pass every gate and the claim check.
@@ -27,7 +31,7 @@ import path from 'path';
 const require = createRequire(import.meta.url);
 const lib = require('./lib.js');
 const { checkRewrite } = require('./gates.js');
-const { claude, parseJson, makeGuard } = require('./models.js');
+const { writer, parseJson, makeGuard } = require('./models.js');
 const { extractClaims, judgeHaiku, judgeJev, claimVerdict } = require('./claims.js');
 
 const argv = process.argv.slice(2);
@@ -92,7 +96,8 @@ async function runBatch(book, batch, files) {
   }
   const byId = new Map(batch.filter((c) => EDITS.has(c.ID)).map((c) => [c.ID, EDITS.get(c.ID)]));
   if (ask.length) {
-    const res = await claude({ model: MODEL, system: PROMPTS.rewrite, prompt: JSON.stringify(input), effort: 'medium', guard });
+    // The budget guard watches the Claude subscription, so it is skipped for an OpenRouter writer.
+    const res = await writer({ model: MODEL, system: PROMPTS.rewrite, prompt: JSON.stringify(input), effort: 'medium', guard: MODEL.includes('/') ? null : guard });
     append(files.calls, [{ at: ts(), step: 'rewrite', model: MODEL, rows: ask.length, ms: res.ms, usage: res.usage, costUsd: res.costUsd, subtype: res.subtype }]);
     try {
       for (const r of parseJson(res.text).results || []) if (!EDITS.has(r.ID)) byId.set(r.ID, r);

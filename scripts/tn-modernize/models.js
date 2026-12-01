@@ -1,6 +1,7 @@
-// models.js — the three model calls tn-modernize makes, none with tools:
+// models.js — the model calls tn-modernize makes, none with tools:
 //   claude(...)  one Agent SDK query (tools: [], one turn) on the logged-in
 //                account of CLAUDE_CONFIG_DIR, like the issue rules gate
+//   openrouter() one chat completion on another family's writer (D4)
 //   jev(...)     TypeSafe's typed-decision endpoint (yes/no questions in,
 //                probabilities out), for the claim check
 //   parseJson()  the first JSON object in a model reply
@@ -87,6 +88,44 @@ function parseJson(text) {
 }
 
 // ---------------------------------------------------------------------------
+// openrouter — one chat completion on a non-Claude writer (D4 bake-off), paid
+// per token on OPENROUTER_API_KEY. Same return shape as claude().
+// ---------------------------------------------------------------------------
+
+async function openrouter({ model, system, prompt, effort = 'medium', timeoutMs = 10 * 60 * 1000, tries = 3 }) {
+  const key = keyFromEnv('OPENROUTER_API_KEY');
+  if (!key) throw new Error('openrouter: set OPENROUTER_API_KEY in the environment or ~/.config/ai-keys.env');
+  const t0 = Date.now();
+  for (let i = 0; ; i++) {
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, 'X-Title': 'tn-modernize' },
+      body: JSON.stringify({
+        model, reasoning: { effort }, usage: { include: true },
+        messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }],
+      }),
+    });
+    if (res.ok) {
+      const r = await res.json();
+      const c = r.choices && r.choices[0];
+      return { text: (c && c.message && c.message.content) || '', usage: r.usage || null, costUsd: r.usage && r.usage.cost != null ? r.usage.cost : null,
+        ms: Date.now() - t0, subtype: (c && c.finish_reason) || null };
+    }
+    if ([429, 500, 502, 503, 504].includes(res.status) && i < tries - 1) {
+      await new Promise((r) => setTimeout(r, 5000 * 2 ** i));
+      continue;
+    }
+    throw new Error(`openrouter: HTTP ${res.status} ${(await res.text()).slice(0, 300)}`);
+  }
+}
+
+/** A writer id with a slash ("openai/gpt-6.1-terra") goes to OpenRouter; anything else is a Claude model. */
+function writer(opts) {
+  return String(opts.model).includes('/') ? openrouter(opts) : claude(opts);
+}
+
+// ---------------------------------------------------------------------------
 // jev — https://api.typesafe.ai/v1/systemone (wire format verified 2026-10-16
 // in ~/repos/JevBP-QA: body {model, state, questions}; a noul answer is a
 // probability, either bare or as {noul: p}).
@@ -134,4 +173,4 @@ async function jev({ state, questions, model = 'jev-latest', tries = 4 }) {
   }
 }
 
-module.exports = { claude, jev, parseJson, makeGuard };
+module.exports = { claude, openrouter, writer, jev, parseJson, makeGuard };
