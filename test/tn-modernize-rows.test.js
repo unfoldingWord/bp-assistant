@@ -90,3 +90,13 @@ test('review tags go into Tags, merged, and the diff proof allows exactly those 
   // Without the tagged list, the Tags change is caught.
   assert.ok(diffOnlyNotes(TSV, res.text, res.applied, parseTnTsv).some((p) => /Tags changed/.test(p)));
 });
+
+test('an issue switch rewrites SupportReference, and diffOnlyNotes allows only that', () => {
+  const tsv = 'Reference\tID\tTags\tSupportReference\tQuote\tOccurrence\tNote\n1:1\tab12\t\trc://*/ta/man/translate/figs-doublet\tq\t1\tOld.\n';
+  const r = { ID: 'ab12', old: 'Old.', new: 'New.', status: 'changed', slug: 'figs-parallelism', slug_from: 'figs-doublet', tags_add: ['issue changed'] };
+  const res = applyResults(tsv, [r]);
+  assert.deepEqual(res.switched, ['ab12']);
+  assert.ok(res.text.includes('rc://*/ta/man/translate/figs-parallelism\tq\t1\tNew.'));
+  assert.deepEqual(diffOnlyNotes(tsv, res.text, res.applied, parseTnTsv, res.tagged, res.switched), []);
+  assert.ok(diffOnlyNotes(tsv, res.text, res.applied, parseTnTsv, res.tagged).some((p) => /SupportReference/.test(p)));
+});

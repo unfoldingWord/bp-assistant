@@ -10,14 +10,16 @@
 'use strict';
 
 const path = require('path');
-const { followsTemplate, templateExamples } = require('./lib.js');
+const { followsTemplate, templateExamples, foldQuotes } = require('./lib.js');
 const { detectSelfTalk } = require(path.join(__dirname, '../../src/workspace-tools/quality-tools'));
 
 const ws = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 // One "Alternate translation:" with its [bracket] options, each optionally
 // labelled ("(1) [...]"), joined by "or". Only this span is AT text: prose after
 // it on the same line stays visible to the bold, name and reference checks.
-const AT_SPAN_RE = /Alternate translation:\s*(?:\([^)]*\)\s*)?\[[^\]]*\](?:\s*,?\s*or\s+(?:\([^)]*\)\s*)?\[[^\]]*\])*/g;
+// A label may sit inside the marker: "Alternate translation, as in the UST:" (JHN-lfg1).
+const AT_MARK = 'Alternate translation(?:,[^:\\[\\]]{1,40})?:';
+const AT_SPAN_RE = new RegExp(`${AT_MARK}\\s*(?:\\([^)]*\\)\\s*)?\\[[^\\]]*\\](?:\\s*,?\\s*or\\s+(?:\\([^)]*\\)\\s*)?\\[[^\\]]*\\])*`, 'g');
 
 /** [text] contents of every alternate translation, in order. */
 function ats(note) {
@@ -30,7 +32,7 @@ function ats(note) {
 
 /** "Alternate translation:" markers not followed by a [bracket] option. */
 function unbracketedAts(note) {
-  const markers = (String(note).match(/Alternate translation:/g) || []).length;
+  const markers = (String(note).match(new RegExp(AT_MARK, 'g')) || []).length;
   return markers - (String(note).match(AT_SPAN_RE) || []).length;
 }
 
@@ -69,7 +71,7 @@ function properNouns(prose, ult = '') {
 // to", "Moses, quoting God, is leaving out". Benjamin, 2026-12-01: such a name is
 // carried over when it can be, but losing it (F1) or guessing it (D8) ships the
 // row tagged for human review instead of holding it back.
-const ROLE_RE = '(?:(?:is|was|are|were)\\s+(?:not\\s+)?(?:using|speaking|saying|referring|addressing|quoting|writing|describing|telling|asking|talking|emphasizing|implying|leaving|reminding|warning|comparing|contrasting|exaggerating|expressing)|uses|speaks|says|said|refers|addresses|quotes|describes|asks|tells|implies|means)';
+const ROLE_RE = '(?:(?:is|was|are|were)\\s+(?:not\\s+)?(?:using|speaking|saying|assuming|referring|addressing|quoting|writing|describing|telling|asking|talking|emphasizing|implying|leaving|reminding|warning|comparing|contrasting|exaggerating|expressing)|uses|assumes|speaks|says|said|refers|addresses|quotes|describes|asks|tells|implies|means)';
 function inSpeakerRole(text, w) {
   // "John the Baptist is using", "John is not referring", "Moses, quoting God, is leaving out".
   return new RegExp(`\\b${w}(?:\\s+the\\s+[A-Z]\\w*)?(?:,\\s*quoting\\s+[A-Z]\\w*,)?\\s+${ROLE_RE}\\b`).test(proseOnly(text));
@@ -131,8 +133,10 @@ function checkRewrite(candidate, proposal, { names = new Set() } = {}) {
   // G2 alternate translations keep their wording; none are invented.
   const oldAts = ats(candidate.prose);
   const newAts = ats(note);
-  const lostAts = oldAts.filter((a) => !newAts.includes(a));
-  const inventedAts = newAts.filter((a) => !oldAts.includes(a));
+  // Quotes compare folded: the rewrite's quotes are curled by the bot's own script.
+  const fold = (xs) => xs.map(foldQuotes);
+  const lostAts = oldAts.filter((a) => !fold(newAts).includes(foldQuotes(a)));
+  const inventedAts = newAts.filter((a) => !fold(oldAts).includes(foldQuotes(a)));
   if (lostAts.length) { failures.push('at_lost_or_changed'); detail.at_lost_or_changed = lostAts; }
   if (inventedAts.length) { failures.push('at_invented'); detail.at_invented = inventedAts; }
   // Each AT opens with "[", optionally after a label such as "(1)" or "(adding a period after “spirit”)".
@@ -143,13 +147,12 @@ function checkRewrite(candidate, proposal, { names = new Set() } = {}) {
   const boldText = bolds(note).join(' ');
   if (newAts.some((a) => quotePairProblem(a, boldText))) warnings.push('at_quote_pair');
 
-  // G3 links: none in the new note. D5 is still open, so a dropped link is only
-  // allowed when its information verifiably lives elsewhere (extract sets
-  // covered: a sibling note with that SupportReference, or a twl entry);
-  // otherwise the row keeps its current text and the report lists the link.
+  // G3 links: none in the new note. Current notes drop See links as policy, so a
+  // dropped link never holds a row (Benjamin, JHN-fz6f, 2026-12-01); the report
+  // still lists one whose information lives nowhere else.
   if (/rc:\/\/|\[\[/.test(note)) failures.push('link_in_note');
   const uncovered = (candidate.links || []).filter((l) => l.covered !== true);
-  if (uncovered.length) { failures.push('link_not_covered'); detail.link_not_covered = uncovered.flatMap((l) => l.targets); }
+  if (uncovered.length) { warnings.push('link_not_covered'); detail.link_not_covered = uncovered.flatMap((l) => l.targets); }
 
   // G4 names and references survive.
   const lostNames = properNouns(candidate.prose, candidate.ult).filter((w) => !new RegExp(`\\b${w}\\b`).test(note));

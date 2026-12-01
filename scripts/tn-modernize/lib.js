@@ -16,7 +16,7 @@ if (!process.env.CSKILLBP_DIR) process.env.CSKILLBP_DIR = WORK_DIR;
 
 const SRC = path.join(__dirname, '../../src');
 const { loadTemplateMap, parseCSV } = require(path.join(SRC, 'workspace-tools/tn-tools'));
-const { templateFirstPhrase } = require(path.join(SRC, 'workspace-tools/quality-tools'));
+const { templateFirstPhrase: qtFirstPhrase } = require(path.join(SRC, 'workspace-tools/quality-tools'));
 const { parseTnTsv, serializeTnTsv } = require(path.join(SRC, 'lib/tn-tsv'));
 const { extractChapterVerse } = require(path.join(SRC, 'api-runner/verse-data'));
 
@@ -33,6 +33,11 @@ function templatesSnapshotDate() {
 
 function isIntroReference(ref) {
   return /(?:^|:)(?:intro|front)$/i.test(String(ref || '').trim());
+}
+
+/** Every issue the snapshot has a template for (the issue switch's choices). */
+function issuesWithTemplates() {
+  return [...loadTemplateMap().keys()].filter((slug) => templatesFor(slug).length).sort();
 }
 
 /** Same slug rule as check #25: the tA article name after "translate/". */
@@ -94,13 +99,22 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // by rule (exampleMarked); these lowercase spans are listed per template.
 const TEMPLATE_EXAMPLES = {
   'figs-metonymy-04': ['a person'],
+  // Any speaker who speaks of himself in the third person without humility, such
+  // as Jesus calling himself the Son of Man (Benjamin, JHN 3 blind ratings, 2026-12-01).
+  'figs-123person-03': ['Yahweh'],
 };
 // Fixed words that still bend to the subject: "is speaking of himself" fits Ruth as "herself".
 const AGREEMENT = {
   is: 'is|are', was: 'was|were', himself: 'himself|herself|themselves|itself',
   his: 'his|her|their|its', he: 'he|she|they|it', him: 'him|her|them|it',
   word: 'word|phrase', // "the phrase translated as **Now it happened**" (RUT-sb2j)
+  // One sonofgodprinciples note for both titles: "**Father** and **Son** are
+  // important titles that describe ... Be sure to retain these titles" (JHN-hmk4).
+  describes: 'describes|describe', this: 'this|these', title: 'title|titles',
+  // A parallelism stated negative-then-positive is the same variant (JHN-b7vf).
+  positively: 'positively|negatively', negatively: 'negatively|positively',
 };
+const AGREEMENT_RE = new RegExp(`\\b(${Object.keys(AGREEMENT).join('|')})\\b(?![|)])`, 'g');
 const EXAMPLE = '\x01';
 const WILD = '[^.]{1,80}?';
 const KEEP_CAPS = /^(God|Yahweh|Lord|I|Alternate|Christ|Jesus)$/;
@@ -119,6 +133,8 @@ function exampleMarked(phrase, examples = []) {
     // A name opening the sentence as its subject: "John is using", "David is speaking".
     .replace(/(^|[.!?]"? )([A-Z][a-z]+)(?= (?:is|are|was|were) )/g, (m, pre, w) =>
       (KEEP_CAPS.test(w) || /^(Here|This|These|That|The|If|It|In|You|Your|A|An|There)$/.test(w) ? m : pre + EXAMPLE))
+    // "the author" / "the speaker" is filled with a name when the old note gives one (F1).
+    .replace(/\bthe (?:author|speaker)\b/gi, EXAMPLE)
     .replace(/\b(?:the|a|an) \x01/gi, EXAMPLE);                  // the marker absorbs its own article
 }
 
@@ -126,8 +142,10 @@ function phraseMatchers(phrase, examples) {
   const p = exampleMarked(phrase, examples).toLowerCase()
     .replace(/\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\[[^\]]*\]/g, ' ').replace(/[[\]]/g, ' ').replace(/\s+/g, ' ').trim();
   // "is a passive verbal form" covers two words as "are passive verbal forms" (ROM-pyb6).
-  const literal = (s) => escapeRe(s).replace(/\bis a ((?:[a-z]+ ){0,3}(?:form|word|expression|term|phrase))\b/g, (m, n) => `(?:is a ${n}|are ${n}s)`)
-    .replace(/\b(is|was|himself|his|he|him|word)\b(?![|)])/g, (w) => `(?:${AGREEMENT[w]})`)
+  const literal = (s) => escapeRe(s).replace(/\bis an? ((?:[a-z]+ ){0,3}(?:form|word|expression|term|phrase|title))\b/g, (m, n) => `(?:is an? ${n}|are ${n}s)`)
+    // "not referring to any **one** specific person" (Benjamin, JHN 3:33).
+    .replace(/\ba specific\b/g, '(?:a|any) specific')
+    .replace(AGREEMENT_RE, (w) => `(?:${AGREEMENT[w]})`)
     .split(' ').join(QUALIFIER).split(EXAMPLE).join(`(?:(?:the|a|an) )?${WILD}`);
   // Measurement templates open with a worked example ("22 liters or nearly two
   // thirds of a bushel"): a sentence with a number is example content, not fixed
@@ -167,7 +185,21 @@ function templateExamples(phrase, templateId) {
     found.push(orig.slice(at, end).replace(/^(?:the|a|an) /i, '').trim());
     at = end;
   }
-  return [...new Set([...found.filter((w) => w.length > 1), ...listed])];
+  // "the author" stands for a name, but a note may keep it (F1: flagged, not held).
+  return [...new Set([...found.filter((w) => w.length > 1 && !/^(?:author|speaker)$/i.test(w)), ...listed])];
+}
+
+/**
+ * The first fixed phrase of a template (quality-tools' rule), with two changes:
+ *   a sentence holding a number placeholder ("## liters", "# kilograms") is
+ *     example content, as worked figures were before the sheet's 2026-12 edit;
+ *   a connecting word just before a placeholder bends with what fills it:
+ *     "for PURPOSE" may read "to emphasize that ..." (Benjamin, JHN 3:4, 3:12).
+ */
+function templateFirstPhrase(templateText) {
+  const kept = String(templateText || '').split(/(?<=[.!?]"?)\s+/).filter((x) => !x.includes('#')).join(' ');
+  const p = qtFirstPhrase(kept);
+  return p ? p.replace(/\s+(?:for|to|of|as|by|with|that|in|on)$/, '') : p;
 }
 
 /** True when every sentence of the phrase appears in the stripped note, in order. */
@@ -214,7 +246,7 @@ function followsTemplate(note, templateText, templateId) {
 }
 
 /** Tags column values for rows a person must look at (Benjamin's wording, 2026-10-19). */
-const REVIEW_TAGS = { human: 'human review', at: 'needs alternate translation' };
+const REVIEW_TAGS = { human: 'human review', at: 'needs alternate translation', issue: 'issue changed' };
 
 /** Old notes that only send the reader to an earlier note: never rewritten (Benjamin, 2026-10-19). */
 const SEE_HOW_RE = /\bSee how you\b/;
@@ -266,7 +298,7 @@ function ultTextForRow(usfm, ref) {
 module.exports = {
   WORK_DIR, TEMPLATES_PATH, templatesSnapshotDate,
   parseTnTsv, serializeTnTsv,
-  isIntroReference, srefSlug, templatesFor, foldQuotes, strippedNote, phraseMatches, classifyRow, followsTemplate,
+  isIntroReference, srefSlug, templatesFor, issuesWithTemplates, foldQuotes, strippedNote, phraseMatches, classifyRow, followsTemplate,
   templateExamples, SEE_HOW_RE, REVIEW_TAGS,
   templateFirstPhrase,
   ultVerseText, referenceVerses, ultTextForRow,

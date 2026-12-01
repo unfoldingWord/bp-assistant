@@ -70,6 +70,7 @@ function applyResults(tsvText, results) {
   const applied = [];
   const tagged = [];
   const stale = [];
+  const switched = [];
   for (let i = 1; i < lines.length; i++) {
     const cr = lines[i].endsWith('\r') ? '\r' : '';
     const cells = (cr ? lines[i].slice(0, -1) : lines[i]).split('\t');
@@ -82,29 +83,39 @@ function applyResults(tsvText, results) {
       if (/[\t\r\n]/.test(r.new)) throw new Error(`${r.ID}: new note contains a raw tab or newline`);
       cells[6] = r.new;
       applied.push(r.ID);
+      // An issue switch moves the row to the issue whose template it now follows.
+      if (r.slug_from) {
+        const from = `/translate/${r.slug_from}`;
+        if (!cells[3].endsWith(from)) throw new Error(`${r.ID}: SupportReference ${cells[3]} is not ${r.slug_from}`);
+        cells[3] = cells[3].slice(0, -from.length) + `/translate/${r.slug}`;
+        switched.push(r.ID);
+      }
     }
     if (r.tags_add && r.tags_add.length) { cells[2] = mergeTags(cells[2], r.tags_add); tagged.push(r.ID); }
     lines[i] = cells.join('\t') + cr;
   }
-  return { text: lines.join('\n'), applied, tagged, stale, missing: [...changed.keys()] };
+  return { text: lines.join('\n'), applied, tagged, stale, switched, missing: [...changed.keys()] };
 }
 
 /**
- * Prove a before/after pair differs only in the Note cells of `ids` and the
- * Tags cells of `tagIds`. Returns a list of problems; empty means the change
- * is exactly what was intended.
+ * Prove a before/after pair differs only in the Note cells of `ids`, the
+ * Tags cells of `tagIds` and the SupportReference cells of `srefIds` (an issue
+ * switch). Returns a list of problems; empty means the change is exactly what
+ * was intended.
  */
-function diffOnlyNotes(beforeText, afterText, ids, parse, tagIds = []) {
+function diffOnlyNotes(beforeText, afterText, ids, parse, tagIds = [], srefIds = []) {
   const problems = [];
   const a = parse(beforeText);
   const b = parse(afterText);
   if (a.length !== b.length) return [`row count ${a.length} -> ${b.length}`];
   const want = new Set(ids);
   const tagWant = new Set(tagIds);
+  const srefWant = new Set(srefIds);
   const seen = new Set();
   for (let i = 0; i < a.length; i++) {
     for (const col of ['Reference', 'ID', 'Tags', 'SupportReference', 'Quote', 'Occurrence']) {
       if (col === 'Tags' && tagWant.has(a[i].ID)) continue;
+      if (col === 'SupportReference' && srefWant.has(a[i].ID)) continue;
       if (a[i][col] !== b[i][col]) problems.push(`row ${i + 2} ${col} changed`);
     }
     if (a[i].Note !== b[i].Note) {

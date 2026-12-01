@@ -24,7 +24,7 @@ async function claudeJson(opts, tries = 2) {
 
 /** The note with its "Alternate translation: [...]" spans removed. */
 function withoutAts(note) {
-  return String(note).replace(/Alternate translation:\s*(?:\([^)]*\)\s*)?\[[^\]]*\](?:\s*,?\s*or\s+(?:\([^)]*\)\s*)?\[[^\]]*\])*/g, ' ').replace(/\s+/g, ' ').trim();
+  return String(note).replace(/Alternate translation(?:,[^:[\]]{1,40})?:\s*(?:\([^)]*\)\s*)?\[[^\]]*\](?:\s*,?\s*or\s+(?:\([^)]*\)\s*)?\[[^\]]*\])*/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 async function extractClaims(rows, { model, system, guard }) {
@@ -41,7 +41,7 @@ async function extractClaims(rows, { model, system, guard }) {
 }
 
 async function judgeHaiku(items, { model, system, guard }) {
-  const input = items.map((i) => ({ ID: i.ID, note: i.note, claims: i.claims }));
+  const input = items.map((i) => ({ ID: i.ID, old_note: i.old, note: i.note, claims: i.claims }));
   const { res, json } = await claudeJson({ model, system, prompt: JSON.stringify(input), effort: 'low', guard });
   const present = json.present || {};
   const out = {};
@@ -58,14 +58,16 @@ async function judgeJev(item) {
   item.claims.forEach((c, k) => {
     questions[`claim_${k + 1}`] = {
       type: 'noul',
-      instructions: `Does the translation note in new_note still state or clearly imply this information: "${c}"? Different wording is fine; the information must be the same. Information found only inside the "Alternate translation: [...]" brackets does not count.`,
+      // D6 (Benjamin, 2026-12-01): ask whether the information was carried over,
+      // never whether it is true; the old note is there to compare against.
+      instructions: `old_note is a translation note and new_note is its rewrite. old_note said: "${c}". Does new_note still say this or clearly imply it? Judge only whether the information was carried over from old_note, not whether it is true or a good explanation. Different wording is fine; the information and its certainty must be the same. Information found only inside the "Alternate translation: [...]" brackets does not count.`,
       criteria: {
         true: 'The note states this information or clearly implies it.',
         false: 'The note leaves this information out or says something different.',
       },
     };
   });
-  const r = await jev({ state: { new_note: item.note, verse_text: item.ult }, questions });
+  const r = await jev({ state: { old_note: item.old, new_note: item.note, verse_text: item.ult }, questions });
   return {
     p: item.claims.map((_, k) => r.p[`claim_${k + 1}`] ?? null),
     call: { model: r.model, ms: r.ms, inputTokens: r.inputTokens, costUsd: r.costUsd },

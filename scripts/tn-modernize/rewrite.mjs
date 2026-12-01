@@ -19,6 +19,11 @@
 // whose model reply cannot be used, and any row the reply leaves out, is not
 // recorded, so a rerun retries it.
 //
+// Issue switch (Benjamin, 2026-12-01): a decline may name the issue that fits
+// better ("issue"). That row is rewritten once more with that issue's
+// templates; if it ships, SupportReference changes too and the row is tagged
+// "issue changed" for an editor to confirm.
+//
 // A row is 'changed' only when the model rewrote it, every mechanical gate
 // (gates.js) passed, and the primary claim judge found every claim of the old
 // note in the new one. Everything else stays 'unchanged' with its reasons.
@@ -26,13 +31,24 @@
 import { createRequire } from 'module';
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 
 const require = createRequire(import.meta.url);
 const lib = require('./lib.js');
 const { checkRewrite } = require('./gates.js');
 const { writer, parseJson, makeGuard } = require('./models.js');
-const { extractClaims, judgeHaiku, judgeJev, claimVerdict } = require('./claims.js');
+const { curlyQuotes } = require('../../src/workspace-tools/usfm-tools.js');
+
+// The bot's own curly_quotes script, so a rewrite never ships straight quotes
+// (Benjamin, JHN 3:16, 3:30). It works on files, so the note takes a round trip.
+const curlTmp = path.join(os.tmpdir(), `tn-modernize-curl-${process.pid}.txt`);
+function curl(note) {
+  fs.writeFileSync(curlTmp, note);
+  curlyQuotes({ input: curlTmp, inPlace: true });
+  return fs.readFileSync(curlTmp, 'utf8');
+}
+const { extractClaims, judgeHaiku, judgeJev, claimVerdict, withoutAts } = require('./claims.js');
 
 const argv = process.argv.slice(2);
 const valueFlags = ['--edits', '--skill', '--limits', '--stop-pct', '--judge', '--primary', '--threshold', '--batch', '--limit', '--model', '--haiku'];
@@ -76,7 +92,7 @@ const EDITS = new Map(readJsonl(flag('--edits', '') || '/nonexistent').map((e) =
 
 function result(c, fields) {
   return {
-    ID: c.ID, Reference: c.Reference, slug: c.slug, old: c.Note, new: null, template_id: null,
+    ID: c.ID, Reference: c.Reference, slug: c.slug, ...(c.slug_from ? { slug_from: c.slug_from } : {}), old: c.Note, new: null, template_id: null,
     status: 'unchanged', reasons: [], warnings: [], dropped_links: [], claims: null, judges: {}, tags_add: [], review: null,
     model: MODEL, prompts: promptHash, templates_snapshot: lib.templatesSnapshotDate(), ...fields,
   };
@@ -87,6 +103,8 @@ async function runBatch(book, batch, files) {
   const ask = batch.filter((c) => !EDITS.has(c.ID));
   const input = {
     templates: Object.fromEntries(ask.map((c) => [c.slug, c.templates])),
+    // A first pass may name a better issue from this list; a switched row cannot switch again.
+    ...(ask.some((c) => !c.slug_from) ? { other_issues: lib.issuesWithTemplates() } : {}),
     rows: ask.map((c) => ({ ID: c.ID, Reference: c.Reference, issue: c.slug, old_note: c.prose, ult: c.ult })),
   };
   if (DRY) {
@@ -110,6 +128,7 @@ async function runBatch(book, batch, files) {
 
   const out = [];
   const passed = [];
+  const switches = [];
   for (const c of batch) {
     const p = byId.get(c.ID);
     const dropped = c.links.map((l) => ({ kind: l.kind, targets: l.targets, covered: l.covered }));
@@ -117,14 +136,23 @@ async function runBatch(book, batch, files) {
     // The model may ask for a person to look ("review"), with or without a rewrite.
     const review = p.review ? String(p.review).slice(0, 300) : null;
     if (p.action !== 'rewrite') {
-      out.push(result(c, { reasons: [`model_declined: ${String(p.reason || '').slice(0, 200)}`], review, tags_add: review ? [lib.REVIEW_TAGS.human] : [] }));
+      const to = String(p.issue || '').trim();
+      if (!c.slug_from && to && to !== c.slug && lib.templatesFor(to).length) {
+        switches.push({ ...c, slug: to, templates: lib.templatesFor(to), slug_from: c.slug, switch_reason: String(p.reason || '').slice(0, 200) });
+        continue;
+      }
+      const orig = c.slug_from ? { ...c, slug: c.slug_from, slug_from: undefined } : c;
+      const tried = c.slug_from ? `; also declined as ${c.slug}` : '';
+      out.push(result(orig, { reasons: [`model_declined: ${String(c.switch_reason || p.reason || '').slice(0, 200)}${tried}`], review, tags_add: review ? [lib.REVIEW_TAGS.human] : [] }));
       continue;
     }
+    p.note = curl(String(p.note || ''));
     const g = checkRewrite(c, p, { names: files.names });
     // Benjamin, 2026-10-19: no invented alternate translations; tag the row instead.
     // F1/D8 (Benjamin, 2026-12-01): a dropped or guessed speaker name ships for a person to check.
     const speakerCheck = g.warnings.includes('speaker_name_dropped') || g.warnings.includes('speaker_inferred');
-    const tags = [...(review || speakerCheck ? [lib.REVIEW_TAGS.human] : []), ...(g.warnings.includes('template_at_omitted') ? [lib.REVIEW_TAGS.at] : [])];
+    const tags = [...(review || speakerCheck ? [lib.REVIEW_TAGS.human] : []), ...(g.warnings.includes('template_at_omitted') ? [lib.REVIEW_TAGS.at] : []),
+      ...(c.slug_from ? [lib.REVIEW_TAGS.issue] : [])];
     const r = result(c, { ...(EDITS.has(c.ID) ? { model: 'reviewer edit' } : {}), new: p.note, template_id: p.template_id, reasons: g.failures, warnings: g.warnings, gate_detail: g.detail, dropped_links: dropped, review, tags_add: tags });
     out.push(r);
     if (!g.failures.length) passed.push({ c, r });
@@ -142,17 +170,25 @@ async function runBatch(book, batch, files) {
   for (const r of out) {
     if (r.status === 'changed' || !r.new) continue;
     r.new_rejected = r.new; r.new = null;
-    // The AT tag belongs to the rewrite that did not ship; a request for review still stands.
-    r.tags_add = r.tags_add.filter((t) => t !== lib.REVIEW_TAGS.at);
+    // The AT and issue tags belong to the rewrite that did not ship; a request for review still stands.
+    r.tags_add = r.tags_add.filter((t) => t !== lib.REVIEW_TAGS.at && t !== lib.REVIEW_TAGS.issue);
+    // A switched row that did not ship stays under its own issue.
+    if (r.slug_from) { r.reasons.push(`issue_switch_to: ${r.slug}`); r.slug = r.slug_from; delete r.slug_from; }
   }
   append(files.results, out);
+  // Rows whose decline named a better issue get one more try under it. If that
+  // reply is unusable they are not recorded, so a rerun retries them.
+  if (switches.length) {
+    console.log(`[${ts()}] ${book}: ${switches.length} rows switch issue: ${switches.map((c) => `${c.ID} ${c.slug_from}->${c.slug}`).join(', ')}`);
+    return runBatch(book, switches, files);
+  }
   return true;
 }
 
 async function claimCheck(passed, files) {
   const ex = await extractClaims(passed.map((x) => x.c), { model: HAIKU, system: PROMPTS.claims, guard });
   append(files.calls, [{ at: ts(), step: 'claims', ...ex.call, rows: passed.length }]);
-  const items = passed.map(({ c, r }) => ({ ID: c.ID, note: r.new, ult: c.ult, claims: ex.claims[c.ID] }));
+  const items = passed.map(({ c, r }) => ({ ID: c.ID, old: withoutAts(c.prose), note: r.new, ult: c.ult, claims: ex.claims[c.ID] }));
   for (const { r } of passed) r.claims = ex.claims[r.ID];
   const advisory = (name, fn) => (PRIMARY === name ? fn() : fn().catch((e) => console.error(`[${ts()}] advisory ${name} judge failed: ${e.message}`)));
   if (JUDGE !== 'jev') {

@@ -105,11 +105,35 @@ test('review fixes: prose after an AT is still checked; unbracketed old ATs, no-
   assert.ok(checkRewrite(short, { template_id: 'x-01', note: GOOD }).failures.includes('template_untestable'));
 });
 
-test('a dropped See link passes only when its information is carried elsewhere', () => {
+test('a dropped See link never holds a row; one carried nowhere else is only listed (JHN-fz6f)', () => {
   const linked = (covered) => ({ ...candidate, links: [{ kind: 'see-also-ta', targets: ['rc://*/ta/man/translate/figs-synecdoche'], covered }] });
   assert.deepEqual(checkRewrite(linked(true), { template_id: 'figs-metonymy-01', note: GOOD }).failures, []);
-  assert.ok(checkRewrite(linked(false), { template_id: 'figs-metonymy-01', note: GOOD }).failures.includes('link_not_covered'));
-  assert.ok(checkRewrite(linked(null), { template_id: 'figs-metonymy-01', note: GOOD }).failures.includes('link_not_covered'), 'no twl data means not covered');
+  for (const covered of [false, null]) {
+    const g = checkRewrite(linked(covered), { template_id: 'figs-metonymy-01', note: GOOD });
+    assert.deepEqual(g.failures, []);
+    assert.ok(g.warnings.includes('link_not_covered'));
+  }
+});
+
+test('an old AT labelled "Alternate translation, as in the UST:" is the same AT (JHN-lfg1)', () => {
+  const c = { ...candidate, prose: candidate.prose.replace('Alternate translation:', 'Alternate translation, as in the UST:') };
+  const g = checkRewrite(c, { template_id: 'figs-metonymy-01', note: GOOD });
+  assert.ok(!g.failures.includes('at_invented'), g.failures.join(','));
+  assert.ok(!g.failures.includes('at_lost_or_changed'), g.failures.join(','));
+  const kept = checkRewrite(c, { template_id: 'figs-metonymy-01', note: GOOD.replace('Alternate translation:', 'Alternate translation, as in the UST:') });
+  assert.ok(!kept.failures.includes('at_invented'), kept.failures.join(','));
+});
+
+test('JHN 3 template rulings: 123person-03 for any speaker, both titles, negative-then-positive, "any one"', () => {
+  const lib = require('../scripts/tn-modernize/lib.js');
+  const follows = (id, note) => {
+    const t = lib.templatesFor(id.replace(/-\d+$/, '')).find((x) => x.id === id);
+    return lib.followsTemplate(note, t.template, id).ok;
+  };
+  assert.ok(follows('figs-123person-03', 'Jesus is speaking of himself in the third person as **the Son of Man**. If it would be helpful in your language, you could translate this in the first person.'));
+  assert.ok(follows('guidelines-sonofgodprinciples-02', '**Father** and **Son** are important titles that describe the relationship between Jesus and God. Be sure to retain these titles in your translation.'));
+  assert.ok(follows('figs-genericnoun-01', 'John is not referring to any **one** specific person. He means people in general.'));
+  assert.ok(follows('figs-rquestion-01', 'Nicodemus is using the question form to emphasize that this cannot happen. If a speaker of your language would not use the question form for that purpose, you could translate this as a statement or as an exclamation.'));
 });
 
 test('a name the old note lacks fails unless the verse has it, which only flags the row', () => {
@@ -147,9 +171,12 @@ test('#480: template example words match any filling, and copying one unreplaced
   assert.equal(followsTemplate('Ruth is speaking of herself in the third person as **your female servant**. If it would be helpful, you could use the first person.', third).ok, true);
   const sym = 'ACTION_DESCRIPTION_NOT_QUOTE was a symbolic action by which SPEAKER showed MEANING. If it would be helpful to your readers, you could explain the significance of this action.';
   assert.equal(followsTemplate('Falling **on her face** was a symbolic action by which she showed respect. If it would be helpful to your readers, you could explain the significance of this action.', sym).ok, true);
-  // Fixed wording around an example still has to be there: "to convince" is not "for".
+  // The connecting word before a placeholder bends with its filling: "for PURPOSE"
+  // may read "to emphasize ..." (Benjamin, JHN 3:4 and 3:12 blind ratings, 2026-12-01,
+  // reversing the Ruth reading). The rest of the fixed wording still has to be there.
   const rq = 'SPEAKER is using the question form for PURPOSE. If a speaker of your language would not use the question form for that purpose, you could translate this as a statement.';
-  assert.equal(followsTemplate('Naomi is using the question form to convince them. If a speaker of your language would not use the question form for that purpose, you could translate this as a statement.', rq).ok, false);
+  assert.equal(followsTemplate('Naomi is using the question form to convince them. If a speaker of your language would not use the question form for that purpose, you could translate this as a statement.', rq).ok, true);
+  assert.equal(followsTemplate('Naomi is asking a question to convince them.', rq).ok, false);
 
   const tpl = { id: 'translate-blessing-01', type: '', template: blessing };
   const c = { ...candidate, prose: 'Naomi is asking God to bless Orpah and Ruth. Use a natural form for a blessing.', ult: 'May Yahweh do covenant faithfulness with you', links: [], templates: [tpl] };

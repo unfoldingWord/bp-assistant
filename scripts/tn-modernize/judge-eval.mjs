@@ -17,7 +17,7 @@ import path from 'path';
 const require = createRequire(import.meta.url);
 const lib = require('./lib.js');
 const { makeGuard } = require('./models.js');
-const { judgeHaiku, judgeJev } = require('./claims.js');
+const { judgeHaiku, judgeJev, withoutAts } = require('./claims.js');
 
 const argv = process.argv.slice(2);
 const valueFlags = ['--skill', '--limits', '--threshold', '--judges', '--haiku', '--stop-pct'];
@@ -66,7 +66,7 @@ for (const book of books) {
     if (!c) continue; // re-extracted since this result was written
     const tpl = (c.templates.find((t) => t.id === r.template_id) || {}).template || '';
     const s = seed(note, r.claims, tpl);
-    items.push({ book, ID: `${book}-${r.ID}`, claims: r.claims, ult: c.ult, note, seed: s });
+    items.push({ book, ID: `${book}-${r.ID}`, claims: r.claims, ult: c.ult, old: withoutAts(c.prose), note, seed: s });
   }
 }
 console.log(`${items.length} notes with claims; ${items.filter((i) => i.seed).length} seedable`);
@@ -75,8 +75,8 @@ const scores = {};
 for (const j of JUDGES) {
   scores[j] = { unseeded: {}, seeded: {}, ms: 0, costUsd: 0 };
   const variants = [
-    ...items.map((i) => ({ key: `${i.ID}:u`, ID: `${i.ID}u`, note: i.note, claims: i.claims, ult: i.ult })),
-    ...items.filter((i) => i.seed).map((i) => ({ key: `${i.ID}:s`, ID: `${i.ID}s`, note: i.seed.seeded, claims: i.claims, ult: i.ult })),
+    ...items.map((i) => ({ key: `${i.ID}:u`, ID: `${i.ID}u`, old: i.old, note: i.note, claims: i.claims, ult: i.ult })),
+    ...items.filter((i) => i.seed).map((i) => ({ key: `${i.ID}:s`, ID: `${i.ID}s`, old: i.old, note: i.seed.seeded, claims: i.claims, ult: i.ult })),
   ];
   for (let k = 0; k < variants.length; k += 20) {
     const batch = variants.slice(k, k + 20);

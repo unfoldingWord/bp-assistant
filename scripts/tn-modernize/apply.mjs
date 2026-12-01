@@ -31,8 +31,8 @@ for (const book of books) {
   const dir = path.join(lib.WORK_DIR, 'output/modernize', book);
   const results = fs.readFileSync(path.join(dir, 'results.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   const before = fs.readFileSync(path.join(TN, `tn_${book}.tsv`), 'utf8');
-  const { text, applied, tagged, stale, missing } = applyResults(before, results);
-  const problems = diffOnlyNotes(before, text, applied, lib.parseTnTsv, tagged);
+  const { text, applied, tagged, stale, switched, missing } = applyResults(before, results);
+  const problems = diffOnlyNotes(before, text, applied, lib.parseTnTsv, tagged, switched);
   const changed = results.filter((r) => r.status === 'changed').length;
   const touched = results.filter(writes).length;
   if (problems.length || new Set([...applied, ...tagged]).size + stale.length + missing.length !== touched) {
@@ -43,7 +43,7 @@ for (const book of books) {
   const outPath = OUT ? path.join(OUT, `tn_${book}.tsv`) : path.join(dir, `tn_${book}.tsv`);
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, text);
-  console.log(`${book}: applied ${applied.length} of ${changed} changed notes, tagged ${tagged.length} rows` +
+  console.log(`${book}: applied ${applied.length} of ${changed} changed notes (${switched.length} with a new issue), tagged ${tagged.length} rows` +
     (stale.length ? `; ${stale.length} stale (Note changed upstream): ${stale.join(' ')}` : '') +
     (missing.length ? `; ${missing.length} IDs no longer in the file: ${missing.join(' ')}` : '') + ` -> ${outPath}`);
 }
