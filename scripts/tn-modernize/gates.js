@@ -65,6 +65,15 @@ function properNouns(prose, ult = '') {
   return [...out].filter((w) => !CAP_EXEMPT.has(w));
 }
 
+// A name in the speaker's or author's place: "Paul is using", "Boaz is referring
+// to", "Moses, quoting God, is leaving out". Benjamin, 2026-12-01: such a name is
+// carried over when it can be, but losing it (F1) or guessing it (D8) ships the
+// row tagged for human review instead of holding it back.
+const ROLE_RE = '(?:(?:is|was|are|were)\\s+(?:using|speaking|saying|referring|addressing|quoting|writing|describing|telling|asking|talking|emphasizing|implying|leaving|reminding|warning|comparing|contrasting|exaggerating|expressing)|uses|speaks|says|said|refers|addresses|quotes|describes|asks|tells|implies|means)';
+function inSpeakerRole(text, w) {
+  return new RegExp(`\\b${w}(?:,\\s*quoting\\s+[A-Z]\\w*,)?\\s+${ROLE_RE}\\b`).test(proseOnly(text));
+}
+
 /** Scripture links ([3:3](../03/03.md)), bare chapter:verse refs, and URLs. */
 function references(note) {
   const s = String(note);
@@ -143,7 +152,10 @@ function checkRewrite(candidate, proposal, { names = new Set() } = {}) {
 
   // G4 names and references survive.
   const lostNames = properNouns(candidate.prose, candidate.ult).filter((w) => !new RegExp(`\\b${w}\\b`).test(note));
-  if (lostNames.length) { failures.push('proper_noun_dropped'); detail.proper_noun_dropped = lostNames; }
+  const lostSpeakers = lostNames.filter((w) => inSpeakerRole(candidate.prose, w));
+  const lostOther = lostNames.filter((w) => !lostSpeakers.includes(w));
+  if (lostSpeakers.length) { warnings.push('speaker_name_dropped'); detail.speaker_name_dropped = lostSpeakers; }
+  if (lostOther.length) { failures.push('proper_noun_dropped'); detail.proper_noun_dropped = lostOther; }
   // ...and none is added. A name in neither the old note nor the verse was
   // worked out by the model (a speaker it inferred), so the row keeps its text;
   // one taken from the verse ships flagged for a human look.
@@ -154,9 +166,15 @@ function checkRewrite(candidate, proposal, { names = new Set() } = {}) {
   // model's inference, but it may be example text left unreplaced: flag it.
   const fromTemplate = added.filter((w) => !has(candidate.ult, w) && tpl && has(tpl.template, w));
   if (fromTemplate.length) { warnings.push('name_from_template'); detail.name_from_template = fromTemplate; }
-  const invented = added.filter((w) => !has(candidate.ult, w) && !fromTemplate.includes(w));
+  const inferred = added.filter((w) => !has(candidate.ult, w) && !fromTemplate.includes(w));
+  // The model's best guess at the speaker (D8) ships for a person to check; any
+  // other name it brought in is invention, and the row keeps its text.
+  const guessedSpeakers = inferred.filter((w) => inSpeakerRole(note, w));
+  const invented = inferred.filter((w) => !guessedSpeakers.includes(w));
+  if (guessedSpeakers.length) { warnings.push('speaker_inferred'); detail.speaker_inferred = guessedSpeakers; }
   if (invented.length) { failures.push('name_added'); detail.name_added = invented; }
-  if (added.length > invented.length) { warnings.push('name_from_verse'); detail.name_from_verse = added.filter((w) => !invented.includes(w)); }
+  const fromVerse = added.filter((w) => !inferred.includes(w) && !fromTemplate.includes(w));
+  if (fromVerse.length) { warnings.push('name_from_verse'); detail.name_from_verse = fromVerse; }
   const lostRefs = references(candidate.prose).filter((r) => !note.includes(r));
   if (lostRefs.length) { failures.push('reference_dropped'); detail.reference_dropped = lostRefs; }
 

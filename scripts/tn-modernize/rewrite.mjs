@@ -117,7 +117,9 @@ async function runBatch(book, batch, files) {
     }
     const g = checkRewrite(c, p, { names: files.names });
     // Benjamin, 2026-10-19: no invented alternate translations; tag the row instead.
-    const tags = [...(review ? [lib.REVIEW_TAGS.human] : []), ...(g.warnings.includes('template_at_omitted') ? [lib.REVIEW_TAGS.at] : [])];
+    // F1/D8 (Benjamin, 2026-12-01): a dropped or guessed speaker name ships for a person to check.
+    const speakerCheck = g.warnings.includes('speaker_name_dropped') || g.warnings.includes('speaker_inferred');
+    const tags = [...(review || speakerCheck ? [lib.REVIEW_TAGS.human] : []), ...(g.warnings.includes('template_at_omitted') ? [lib.REVIEW_TAGS.at] : [])];
     const r = result(c, { ...(EDITS.has(c.ID) ? { model: 'reviewer edit' } : {}), new: p.note, template_id: p.template_id, reasons: g.failures, warnings: g.warnings, gate_detail: g.detail, dropped_links: dropped, review, tags_add: tags });
     out.push(r);
     if (!g.failures.length) passed.push({ c, r });

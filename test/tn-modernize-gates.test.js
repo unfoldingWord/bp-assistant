@@ -113,7 +113,7 @@ test('a dropped See link passes only when its information is carried elsewhere',
 });
 
 test('a name the old note lacks fails unless the verse has it, which only flags the row', () => {
-  const inferred = run(GOOD.replace('Here, **Edom** represents', 'Here Isaiah says **Edom** represents'));
+  const inferred = run(GOOD.replace('the land of Edom', 'the land of Edom, which Isaiah also mentions'));
   assert.ok(inferred.failures.includes('name_added'));
   assert.deepEqual(inferred.detail.name_added, ['Isaiah']);
   const fromVerse = run(GOOD.replace('This message is about', 'This message from Yahweh is about'));
@@ -124,7 +124,7 @@ test('a name the old note lacks fails unless the verse has it, which only flags 
 test('a book name that opens a sentence is caught as added', () => {
   const r = checkRewrite(candidate, { template_id: 'figs-metonymy-01', note: 'Obadiah says this. ' + GOOD }, { names: new Set(['Obadiah', 'Edom', 'Yahweh']) });
   assert.ok(r.warnings.includes('name_from_verse'), 'Obadiah is in this verse, so it is flagged, not failed');
-  const r2 = checkRewrite(candidate, { template_id: 'figs-metonymy-01', note: 'Esau says this. ' + GOOD }, { names: new Set(['Esau']) });
+  const r2 = checkRewrite(candidate, { template_id: 'figs-metonymy-01', note: 'Esau is mentioned. ' + GOOD }, { names: new Set(['Esau']) });
   assert.ok(r2.failures.includes('name_added'));
 });
 
@@ -178,4 +178,25 @@ test('a claim only one judge doubts ships for review; one both doubt is held', (
   assert.deepStrictEqual(claimVerdict(claims, [0.9, 0.5], 0.8, [0.9, 0.85]), { pass: true, missing: [], split: ['b'] });
   assert.deepStrictEqual(claimVerdict(claims, [0.9, 0.5], 0.8, [0.9, 0.6]), { pass: false, missing: ['b'], split: [] });
   assert.strictEqual(claimVerdict(claims, [0.9, 0.5], 0.8).pass, false);
+});
+
+test('F1/D8: a speaker name dropped or guessed ships flagged; other names still hold the row', () => {
+  // F1: the old note names the speaker and the rewrite loses it.
+  const spoken = { ...candidate, prose: 'Obadiah is speaking of the people as **Edom**. ' + candidate.prose };
+  const lost = checkRewrite(spoken, { template_id: 'figs-metonymy-01', note: GOOD });
+  assert.ok(!lost.failures.includes('proper_noun_dropped'));
+  assert.ok(lost.warnings.includes('speaker_name_dropped'));
+  assert.deepEqual(lost.detail.speaker_name_dropped, ['Obadiah']);
+  // A name in any other role is still information that must survive.
+  const other = { ...candidate, prose: candidate.prose.replace('the land that they live in', 'the land where Esau’s descendants live') };
+  assert.ok(checkRewrite(other, { template_id: 'figs-metonymy-01', note: GOOD }).failures.includes('proper_noun_dropped'));
+  // D8: the model guesses a speaker neither the old note nor the verse names.
+  const names = { names: new Set(['Isaiah']) }; // the book's names (bookNames), so a sentence-opening name is seen
+  const guess = checkRewrite(candidate, { template_id: 'figs-metonymy-01', note: GOOD.replace('Here, **Edom** represents', 'Isaiah is using **Edom** to represent') }, names);
+  assert.ok(!guess.failures.includes('name_added'));
+  assert.ok(guess.warnings.includes('speaker_inferred'));
+  assert.deepEqual(guess.detail.speaker_inferred, ['Isaiah']);
+  assert.ok(!guess.warnings.includes('name_from_verse'));
+  const quoting = run(GOOD.replace('Here, **Edom** represents', 'Here Isaiah, quoting God, is using **Edom** to represent'));
+  assert.ok(quoting.warnings.includes('speaker_inferred'));
 });
