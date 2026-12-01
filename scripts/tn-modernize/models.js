@@ -97,7 +97,9 @@ async function openrouter({ model, system, prompt, effort = 'medium', timeoutMs 
   if (!key) throw new Error('openrouter: set OPENROUTER_API_KEY in the environment or ~/.config/ai-keys.env');
   const t0 = Date.now();
   for (let i = 0; ; i++) {
-    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    let res;
+    try {
+      res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       signal: AbortSignal.timeout(timeoutMs),
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, 'X-Title': 'tn-modernize' },
@@ -105,7 +107,12 @@ async function openrouter({ model, system, prompt, effort = 'medium', timeoutMs 
         model, reasoning: { effort }, usage: { include: true },
         messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }],
       }),
-    });
+      });
+    } catch (e) {
+      // A slow provider (deepseek-v4-pro took over 10 minutes on 20 rows) times out; try again.
+      if (e.name === 'TimeoutError' && i < tries - 1) continue;
+      throw new Error(`openrouter: ${e.name}: ${e.message}`);
+    }
     if (res.ok) {
       const r = await res.json();
       const c = r.choices && r.choices[0];
