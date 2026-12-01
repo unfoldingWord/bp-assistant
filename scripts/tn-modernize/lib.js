@@ -106,9 +106,12 @@ const TEMPLATE_EXAMPLES = {
 };
 // Fixed words that still bend to the subject: "is speaking of himself" fits Ruth as "herself".
 const AGREEMENT = {
-  is: 'is|are', was: 'was|were', himself: 'himself|herself|themselves|itself',
+  // A hedge the old note carried stays: "may express", "may be that" (ACT 6 holds).
+  is: 'is|are|may be|might be|could be', was: 'was|were',
+  expresses: 'expresses|express|may express|might express|could express', means: 'means|mean', himself: 'himself|herself|themselves|itself',
   his: 'his|her|their|its', he: 'he|she|they|it', him: 'him|her|them|it',
-  word: 'word|phrase', // "the phrase translated as **Now it happened**" (RUT-sb2j)
+  word: 'word|phrase|term', // "the phrase translated as **Now it happened**" (RUT-sb2j)
+  term: 'term|word|phrase',
   // One sonofgodprinciples note for both titles: "**Father** and **Son** are
   // important titles that describe ... Be sure to retain these titles" (JHN-hmk4).
   describes: 'describes|describe', this: 'this|these', title: 'title|titles',
@@ -154,7 +157,8 @@ function phraseMatchers(phrase, examples) {
   const sentences = p.split(/(?<=[.!?]"?)\s+/);
   const fixed = sentences.filter((x) => !/\d/.test(x));
   return (fixed.some((x) => x.split(' ').length >= 4) ? fixed : sentences).map((sentence) => {
-    const t = sentence.replace(/^[^a-z0-9(\x01]+/, '').replace(/[.,;:!?"' ]+$/, '');
+    // A leading "Here" is dropped before a speaker's name (rewrite prompt rule 2).
+    const t = sentence.replace(/^[^a-z0-9(\x01]+/, '').replace(/^here,? (?=\x01)/, '').replace(/[.,;:!?"' ]+$/, '');
     const parts = [];
     let last = 0;
     const altRe = /\(([^()]*,[^()]*)\)|([a-z]+(?:\/[a-z]+)+)/g;

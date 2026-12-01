@@ -133,6 +133,9 @@ test('JHN 3 template rulings: 123person-03 for any speaker, both titles, negativ
   assert.ok(follows('figs-123person-03', 'Jesus is speaking of himself in the third person as **the Son of Man**. If it would be helpful in your language, you could translate this in the first person.'));
   assert.ok(follows('guidelines-sonofgodprinciples-02', '**Father** and **Son** are important titles that describe the relationship between Jesus and God. Be sure to retain these titles in your translation.'));
   assert.ok(follows('figs-genericnoun-01', 'John is not referring to any **one** specific person. He means people in general.'));
+  // ACT 6 false holds: a kept hedge, "Here" dropped before a name, "word" for "term".
+  assert.ok(follows('figs-hendiadys-01', 'The phrase **grace and power** may express a single idea. The word **grace** tells more about **power**, indicating that it was power that God was giving him. If it would be more natural in your language, you could express this meaning with an equivalent phrase that does not use **and**.'));
+  assert.ok(follows('writing-participants-01', 'Luke is introducing **Stephen** as a new participant in the story. Your language may have its own way of introducing new participants that you can use in your translation.'));
   assert.ok(follows('figs-rquestion-01', 'Nicodemus is using the question form to emphasize that this cannot happen. If a speaker of your language would not use the question form for that purpose, you could translate this as a statement or as an exclamation.'));
 });
 

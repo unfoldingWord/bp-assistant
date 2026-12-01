@@ -74,7 +74,8 @@ function properNouns(prose, ult = '') {
 const ROLE_RE = '(?:(?:is|was|are|were)\\s+(?:not\\s+)?(?:using|speaking|saying|assuming|referring|addressing|quoting|writing|describing|telling|asking|talking|emphasizing|implying|leaving|reminding|warning|comparing|contrasting|exaggerating|expressing)|uses|assumes|speaks|says|said|refers|addresses|quotes|describes|asks|tells|implies|means)';
 function inSpeakerRole(text, w) {
   // "John the Baptist is using", "John is not referring", "Moses, quoting God, is leaving out".
-  return new RegExp(`\\b${w}(?:\\s+the\\s+[A-Z]\\w*)?(?:,\\s*quoting\\s+[A-Z]\\w*,)?\\s+${ROLE_RE}\\b`).test(proseOnly(text));
+  // ...and "Luke probably means" (ACT-k88n).
+  return new RegExp(`\\b${w}(?:\\s+the\\s+[A-Z]\\w*)?(?:,\\s*quoting\\s+[A-Z]\\w*,)?(?:\\s+(?:probably|likely|possibly|perhaps))?\\s+${ROLE_RE}\\b`).test(proseOnly(text));
 }
 
 /** Scripture links ([3:3](../03/03.md)), bare chapter:verse refs, and URLs. */
