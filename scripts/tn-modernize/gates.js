@@ -69,9 +69,10 @@ function properNouns(prose, ult = '') {
 // to", "Moses, quoting God, is leaving out". Benjamin, 2026-12-01: such a name is
 // carried over when it can be, but losing it (F1) or guessing it (D8) ships the
 // row tagged for human review instead of holding it back.
-const ROLE_RE = '(?:(?:is|was|are|were)\\s+(?:using|speaking|saying|referring|addressing|quoting|writing|describing|telling|asking|talking|emphasizing|implying|leaving|reminding|warning|comparing|contrasting|exaggerating|expressing)|uses|speaks|says|said|refers|addresses|quotes|describes|asks|tells|implies|means)';
+const ROLE_RE = '(?:(?:is|was|are|were)\\s+(?:not\\s+)?(?:using|speaking|saying|referring|addressing|quoting|writing|describing|telling|asking|talking|emphasizing|implying|leaving|reminding|warning|comparing|contrasting|exaggerating|expressing)|uses|speaks|says|said|refers|addresses|quotes|describes|asks|tells|implies|means)';
 function inSpeakerRole(text, w) {
-  return new RegExp(`\\b${w}(?:,\\s*quoting\\s+[A-Z]\\w*,)?\\s+${ROLE_RE}\\b`).test(proseOnly(text));
+  // "John the Baptist is using", "John is not referring", "Moses, quoting God, is leaving out".
+  return new RegExp(`\\b${w}(?:\\s+the\\s+[A-Z]\\w*)?(?:,\\s*quoting\\s+[A-Z]\\w*,)?\\s+${ROLE_RE}\\b`).test(proseOnly(text));
 }
 
 /** Scripture links ([3:3](../03/03.md)), bare chapter:verse refs, and URLs. */

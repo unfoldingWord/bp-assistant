@@ -200,3 +200,12 @@ test('F1/D8: a speaker name dropped or guessed ships flagged; other names still 
   const quoting = run(GOOD.replace('Here, **Edom** represents', 'Here Isaiah, quoting God, is using **Edom** to represent'));
   assert.ok(quoting.warnings.includes('speaker_inferred'));
 });
+
+test('speaker check allows a title and a negative: "John the Baptist is using", "John is not referring"', () => {
+  const names = { names: new Set(['John', 'Baptist']) };
+  for (const lead of ['John the Baptist is using', 'John is not referring to']) {
+    const r = checkRewrite(candidate, { template_id: 'figs-metonymy-01', note: GOOD.replace('Here, **Edom** represents', `${lead} **Edom** to represent`) }, names);
+    assert.ok(!r.failures.includes('name_added'), lead);
+    assert.ok(r.warnings.includes('speaker_inferred'), lead);
+  }
+});
