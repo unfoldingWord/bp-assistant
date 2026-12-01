@@ -137,7 +137,7 @@ async function runBatch(book, batch, files) {
     const review = p.review ? String(p.review).slice(0, 300) : null;
     if (p.action !== 'rewrite') {
       const to = String(p.issue || '').trim();
-      if (!c.slug_from && to && to !== c.slug && lib.templatesFor(to).length) {
+      if (!c.slug_from && to && to !== c.slug && lib.issuesWithTemplates().includes(to)) {
         switches.push({ ...c, slug: to, templates: lib.templatesFor(to), slug_from: c.slug, switch_reason: String(p.reason || '').slice(0, 200) });
         continue;
       }

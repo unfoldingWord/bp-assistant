@@ -37,7 +37,8 @@ function isIntroReference(ref) {
 
 /** Every issue the snapshot has a template for (the issue switch's choices). */
 function issuesWithTemplates() {
-  return [...loadTemplateMap().keys()].filter((slug) => templatesFor(slug).length).sort();
+  // Only tA article names: the sheet also holds pseudo-issues such as "This could mean".
+  return [...loadTemplateMap().keys()].filter((slug) => /^[a-z]+-[a-z0-9-]+$/.test(slug) && templatesFor(slug).length).sort();
 }
 
 /** Same slug rule as check #25: the tA article name after "translate/". */
