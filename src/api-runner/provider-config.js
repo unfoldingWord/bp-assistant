@@ -83,6 +83,11 @@ const DEFAULT_PROVIDER_CONFIGS = {
       'gemini-3.6-flash': { label: 'Gemini 3.6 Flash', inputPer1M: 1.5, outputPer1M: 7.5 },
       'gemini-3.7-flash': { label: 'Gemini 3.7 Flash', inputPer1M: 0.75, outputPer1M: 3.75 },
       'gemini-3.8-flash': { label: 'Gemini 3.8 Flash', inputPer1M: 0.75, outputPer1M: 3.75 },
+      // Google's pricing page, checked 2026-12-01 (Gemini 4 list prices doubled that day).
+      'gemini-4-carbon': { label: 'Gemini 4 Carbon', inputPer1M: 4.0, outputPer1M: 20.0 },
+      'gemini-4-argon': { label: 'Gemini 4 Argon', inputPer1M: 4.0, outputPer1M: 20.0 },
+      'gemini-4-neon': { label: 'Gemini 4 Neon', inputPer1M: 3.0, outputPer1M: 15.0 },
+      'gemini-4-hydrogen': { label: 'Gemini 4 Hydrogen', inputPer1M: 1.5, outputPer1M: 7.5 },
     },
     fallbackModels: {
       'gemini-3.1-pro-preview': ['gemini-3-pro-preview', 'gemini-2.5-pro'],

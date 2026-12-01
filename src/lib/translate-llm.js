@@ -436,8 +436,8 @@ async function callGemini({ model, system, user, thinking, apiKey, timeoutMs, si
 
   const config = { maxOutputTokens: MAX_OUTPUT_TOKENS, systemInstruction: { parts: [{ text: system }] } };
   if (thinking && thinking !== 'none') {
-    // 3.x takes a thinkingLevel; 2.5 takes a token budget and rejects zero.
-    config.thinkingConfig = model.startsWith('gemini-3')
+    // 3.x and 4.x take a thinkingLevel; 2.5 takes a token budget and rejects zero.
+    config.thinkingConfig = /^gemini-[34]/.test(model)
       ? { thinkingLevel: effort(thinking) }
       : { thinkingBudget: GEMINI_25_BUDGET[thinking] ?? 4096 };
   }

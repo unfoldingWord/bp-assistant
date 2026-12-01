@@ -566,6 +566,8 @@ test('gemini 2.5 low thinking keeps a positive budget', () => {
   });
   assert.deepEqual(geminiProvider.getThinkingConfig('gemini-3.1-pro-preview', 'low'), {
     thinkingConfig: { thinkingLevel: 'low' },
+  });  assert.deepEqual(geminiProvider.getThinkingConfig('gemini-4-neon', 'low'), {
+    thinkingConfig: { thinkingLevel: 'low' },
   });
 });
 
@@ -748,7 +750,7 @@ test('2026 model catalog additions resolve as configured models', () => {
   for (const model of ['grok-4.5', 'grok-4.3']) {
     assert.equal(assertProviderModel('xai', model), model);
   }
-  for (const model of ['gemini-3.6-flash', 'gemini-3.7-flash', 'gemini-3.8-flash']) {
+  for (const model of ['gemini-3.6-flash', 'gemini-3.7-flash', 'gemini-3.8-flash', 'gemini-4-carbon', 'gemini-4-argon', 'gemini-4-neon', 'gemini-4-hydrogen']) {
     assert.equal(assertProviderModel('gemini', model), model);
   }
 
