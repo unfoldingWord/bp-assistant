@@ -351,6 +351,7 @@ test('a truncating stop reason becomes output_too_long, per provider', async () 
     ['openai', 'gpt-5.4', 'max_output_tokens'],
     ['xai', 'grok-4.20-reasoning', 'length'],
     ['gemini', 'gemini-2.5-pro', 'MAX_TOKENS'],
+    ['gemini', 'gemini-4-hydrogen', 'CONTINUATION'],
   ];
   for (const [provider, model, stopReason] of perProvider) {
     const files = makeBatchFiles();
