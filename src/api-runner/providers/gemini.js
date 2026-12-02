@@ -23,7 +23,7 @@ const THINKING_MAP_25 = {
 
 function getThinkingConfig(model, thinking) {
   if (!thinking || thinking === 'none') return undefined;
-  const is3x = model.startsWith('gemini-3');
+  const is3x = /^gemini-[34]/.test(model); // Gemini 4 takes thinkingLevel too
   if (is3x) {
     return { thinkingConfig: { thinkingLevel: THINKING_MAP_3X[thinking] || 'medium' } };
   }

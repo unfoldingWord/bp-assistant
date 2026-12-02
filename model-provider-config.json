@@ -175,6 +175,11 @@
                     "label": "Gemini 3.8 Flash",
                     "inputPer1M": 0.75,
                     "outputPer1M": 3.75
+                },
+                "gemini-4-hydrogen": {
+                    "label": "Gemini 4 Hydrogen",
+                    "inputPer1M": 1.5,
+                    "outputPer1M": 7.5
                 }
             },
             "fallbackModels": {

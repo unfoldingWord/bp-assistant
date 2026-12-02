@@ -351,6 +351,7 @@ test('a truncating stop reason becomes output_too_long, per provider', async () 
     ['openai', 'gpt-5.4', 'max_output_tokens'],
     ['xai', 'grok-4.20-reasoning', 'length'],
     ['gemini', 'gemini-2.5-pro', 'MAX_TOKENS'],
+    ['gemini', 'gemini-4-hydrogen', 'CONTINUATION'],
   ];
   for (const [provider, model, stopReason] of perProvider) {
     const files = makeBatchFiles();
@@ -694,10 +695,12 @@ test('gemini adapter picks thinkingLevel for 3.x and a token budget for 2.5', as
   };
   const { res, output } = await runWithClient('gemini', 'gemini-3-flash-preview', client, { thinking: 'high' });
   await runWithClient('gemini', 'gemini-2.5-pro', client, { thinking: 'high' });
+  await runWithClient('gemini', 'gemini-4-hydrogen', client, { thinking: 'high' });
   assert.strictEqual(output, 'OUT\n');
   assert.deepStrictEqual(res.usage, { inputTokens: 7, outputTokens: 8 });
   assert.deepStrictEqual(configs[0].thinkingConfig, { thinkingLevel: 'high' });
   assert.deepStrictEqual(configs[1].thinkingConfig, { thinkingBudget: 8192 });
+  assert.deepStrictEqual(configs[2].thinkingConfig, { thinkingLevel: 'high' });
   assert.strictEqual(configs[0].maxOutputTokens, 32000);
   assert.ok(configs[0].systemInstruction.parts[0].text.includes('API mode override'));
   assert.ok(configs[0].abortSignal, 'the per-request abort signal must be forwarded');
