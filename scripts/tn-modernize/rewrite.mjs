@@ -137,12 +137,13 @@ async function runBatch(book, batch, files) {
     const review = p.review ? String(p.review).slice(0, 300) : null;
     if (p.action !== 'rewrite') {
       const to = String(p.issue || '').trim();
-      if (!c.slug_from && to && to !== c.slug && lib.issuesWithTemplates().includes(to)) {
+      const taken = (c.sibling_slugs || []).includes(to);
+      if (!c.slug_from && to && to !== c.slug && !taken && lib.issuesWithTemplates().includes(to)) {
         switches.push({ ...c, slug: to, templates: lib.templatesFor(to), slug_from: c.slug, switch_reason: String(p.reason || '').slice(0, 200) });
         continue;
       }
       const orig = c.slug_from ? { ...c, slug: c.slug_from, slug_from: undefined } : c;
-      const tried = c.slug_from ? `; also declined as ${c.slug}` : '';
+      const tried = c.slug_from ? `; also declined as ${c.slug}` : taken ? `; wanted ${to}, which another note on this quote already has` : '';
       out.push(result(orig, { reasons: [`model_declined: ${String(c.switch_reason || p.reason || '').slice(0, 200)}${tried}`], review, tags_add: review ? [lib.REVIEW_TAGS.human] : [] }));
       continue;
     }

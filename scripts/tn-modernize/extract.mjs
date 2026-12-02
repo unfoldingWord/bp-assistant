@@ -70,6 +70,8 @@ for (const book of books) {
       Quote: r.Quote, Occurrence: r.Occurrence, Note: r.Note, prose, links, ult,
       templates: lib.templatesFor(cls.slug).map((t) => ({ id: t.id, type: t.type, template: t.template })),
       status: 'candidate',
+      // Issues of the other notes on this same quote: an issue switch must not duplicate one.
+      sibling_slugs: rows.filter((o) => o !== r && o.Reference === r.Reference && o.Quote === r.Quote).map((o) => lib.srefSlug(o.SupportReference)),
     };
     // D5: does the dropped link's information already live somewhere else?
     for (const l of links) {
