@@ -566,7 +566,8 @@ test('gemini 2.5 low thinking keeps a positive budget', () => {
   });
   assert.deepEqual(geminiProvider.getThinkingConfig('gemini-3.1-pro-preview', 'low'), {
     thinkingConfig: { thinkingLevel: 'low' },
-  });  assert.deepEqual(geminiProvider.getThinkingConfig('gemini-4-neon', 'low'), {
+  });
+  assert.deepEqual(geminiProvider.getThinkingConfig('gemini-4-neon', 'low'), {
     thinkingConfig: { thinkingLevel: 'low' },
   });
 });
