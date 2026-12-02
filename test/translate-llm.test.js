@@ -694,7 +694,7 @@ test('gemini adapter picks thinkingLevel for 3.x and a token budget for 2.5', as
   };
   const { res, output } = await runWithClient('gemini', 'gemini-3-flash-preview', client, { thinking: 'high' });
   await runWithClient('gemini', 'gemini-2.5-pro', client, { thinking: 'high' });
-  await runWithClient('gemini', 'gemini-4-argon', client, { thinking: 'high' });
+  await runWithClient('gemini', 'gemini-4-hydrogen', client, { thinking: 'high' });
   assert.strictEqual(output, 'OUT\n');
   assert.deepStrictEqual(res.usage, { inputTokens: 7, outputTokens: 8 });
   assert.deepStrictEqual(configs[0].thinkingConfig, { thinkingLevel: 'high' });

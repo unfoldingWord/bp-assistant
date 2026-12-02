@@ -176,21 +176,6 @@
                     "inputPer1M": 0.75,
                     "outputPer1M": 3.75
                 },
-                "gemini-4-carbon": {
-                    "label": "Gemini 4 Carbon",
-                    "inputPer1M": 4.0,
-                    "outputPer1M": 20.0
-                },
-                "gemini-4-argon": {
-                    "label": "Gemini 4 Argon",
-                    "inputPer1M": 4.0,
-                    "outputPer1M": 20.0
-                },
-                "gemini-4-neon": {
-                    "label": "Gemini 4 Neon",
-                    "inputPer1M": 3.0,
-                    "outputPer1M": 15.0
-                },
                 "gemini-4-hydrogen": {
                     "label": "Gemini 4 Hydrogen",
                     "inputPer1M": 1.5,
