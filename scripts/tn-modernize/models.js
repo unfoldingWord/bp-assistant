@@ -145,6 +145,9 @@ async function waitForFunds(key, why = 'before batch') {
   }
 }
 
+// The rewrite run has its own key (Benjamin 2026-12-17), so its looser data
+// policy never applies to the code-review key (OPENROUTER_API_KEY).
+const orKey = () => keyFromEnv('OPENROUTER_RETENTION_KEY', 'OPENROUTER_API_KEY');
 const orQuant = () => String(process.env.TN_MODERNIZE_OR_QUANT ?? 'fp8,fp16,bf16').split(',').map((x) => x.trim()).filter(Boolean);
 
 /** A reply that means "out of money" rather than a bad request: 402, or a key/budget limit. */
@@ -153,8 +156,8 @@ function isFundsError(status, body) {
 }
 
 async function openrouter({ model, system, prompt, effort = 'medium', timeoutMs = 10 * 60 * 1000, tries = 3 }) {
-  const key = keyFromEnv('OPENROUTER_API_KEY');
-  if (!key) throw new Error('openrouter: set OPENROUTER_API_KEY in the environment or ~/.config/ai-keys.env');
+  const key = orKey();
+  if (!key) throw new Error('openrouter: set OPENROUTER_RETENTION_KEY or OPENROUTER_API_KEY in the environment or ~/.config/ai-keys.env');
   const t0 = Date.now();
   for (let i = 0; ; i++) {
     let res;
@@ -251,4 +254,4 @@ async function jev({ state, questions, model = 'jev-latest', tries = 4 }) {
   }
 }
 
-module.exports = { claude, openrouter, writer, jev, parseJson, makeGuard, keyFromEnv, openrouterFunds, waitForFunds, isFundsError, _io: io };
+module.exports = { claude, openrouter, writer, jev, parseJson, makeGuard, keyFromEnv, openrouterFunds, waitForFunds, isFundsError, orKey, _io: io };

@@ -37,7 +37,7 @@ import path from 'path';
 const require = createRequire(import.meta.url);
 const lib = require('./lib.js');
 const { checkRewrite } = require('./gates.js');
-const { writer, parseJson, makeGuard, keyFromEnv, waitForFunds } = require('./models.js');
+const { writer, parseJson, makeGuard, orKey, waitForFunds } = require('./models.js');
 const { curlyQuotes } = require('../../src/workspace-tools/usfm-tools.js');
 
 // The bot's own curly_quotes script, so a rewrite never ships straight quotes
@@ -272,7 +272,7 @@ for (const book of books) {
   for (let i = 0; i < todo.length; i += BATCH) {
     const batch = todo.slice(i, i + BATCH);
     // An OpenRouter writer waits here, before spending anything, while the account tops up.
-    if (MODEL.includes('/') && !DRY) await waitForFunds(keyFromEnv('OPENROUTER_API_KEY'), `before ${book} batch ${i / BATCH + 1}`);
+    if (MODEL.includes('/') && !DRY) await waitForFunds(orKey(), `before ${book} batch ${i / BATCH + 1}`);
     let ok;
     try { ok = await runBatch(book, batch, files); } catch (e) {
       console.error(`[${ts()}] ${book}: STOPPED at batch ${i / BATCH + 1}: ${e.message}`);

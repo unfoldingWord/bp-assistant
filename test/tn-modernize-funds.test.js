@@ -6,6 +6,7 @@ const { test, beforeEach } = require('node:test');
 const assert = require('node:assert');
 
 process.env.OPENROUTER_API_KEY = 'test-key';
+delete process.env.OPENROUTER_RETENTION_KEY;
 process.env.TN_MODERNIZE_FUNDS_POLL_S = '0';
 const models = require('../scripts/tn-modernize/models');
 
