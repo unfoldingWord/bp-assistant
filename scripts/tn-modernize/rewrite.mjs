@@ -116,7 +116,7 @@ async function runBatch(book, batch, files) {
   if (ask.length) {
     // The budget guard watches the Claude subscription, so it is skipped for an OpenRouter writer.
     const res = await writer({ model: MODEL, system: PROMPTS.rewrite, prompt: JSON.stringify(input), effort: 'medium', guard: MODEL.includes('/') ? null : guard });
-    append(files.calls, [{ at: ts(), step: 'rewrite', model: MODEL, provider: res.provider || null, rows: ask.length, ms: res.ms, usage: res.usage, costUsd: res.costUsd, subtype: res.subtype }]);
+    append(files.calls, [{ at: ts(), step: 'rewrite', model: MODEL, provider: res.provider || null, id: res.id || null, rows: ask.length, ms: res.ms, usage: res.usage, costUsd: res.costUsd, subtype: res.subtype }]);
     try {
       for (const r of parseJson(res.text).results || []) if (!EDITS.has(r.ID)) byId.set(r.ID, r);
     } catch (e) {

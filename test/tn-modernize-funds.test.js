@@ -69,3 +69,8 @@ test('gives up after the wait limit with a clear message', async () => {
   await assert.rejects(models.waitForFunds('test-key'), /funds still below \$1/);
   delete process.env.TN_MODERNIZE_FUNDS_WAIT_H;
 });
+
+test('the rewrite key wins over an exported review key', () => {
+  process.env.OPENROUTER_RETENTION_KEY = 'rewrite-key';
+  try { assert.strictEqual(models.orKey(), 'rewrite-key'); } finally { delete process.env.OPENROUTER_RETENTION_KEY; }
+});

@@ -147,7 +147,11 @@ async function waitForFunds(key, why = 'before batch') {
 
 // The rewrite run has its own key (Benjamin 2026-12-17), so its looser data
 // policy never applies to the code-review key (OPENROUTER_API_KEY).
-const orKey = () => keyFromEnv('OPENROUTER_RETENTION_KEY', 'OPENROUTER_API_KEY');
+// Look the rewrite key up on its own first: keyFromEnv checks the environment for
+// every name before the file, and sessions export OPENROUTER_API_KEY.
+const orKey = () => keyFromEnv('OPENROUTER_RETENTION_KEY') || keyFromEnv('OPENROUTER_API_KEY');
+// TN_MODERNIZE_OR_ONLY=baidu,... sends only to those hosts, no fallback (for tracing a host).
+const orOnly = () => { const o = String(process.env.TN_MODERNIZE_OR_ONLY || '').split(',').map((x) => x.trim()).filter(Boolean); return o.length ? { only: o, allow_fallbacks: false } : {}; };
 const orQuant = () => String(process.env.TN_MODERNIZE_OR_QUANT ?? 'fp8,fp16,bf16').split(',').map((x) => x.trim()).filter(Boolean);
 
 /** A reply that means "out of money" rather than a bad request: 402, or a key/budget limit. */
@@ -171,7 +175,7 @@ async function openrouter({ model, system, prompt, effort = 'medium', timeoutMs 
         // Only full-precision-enough hosts (Benjamin 2026-12-17: the cheapest DeepSeek host runs fp4).
         // TN_MODERNIZE_OR_QUANT="" turns the filter off.
         // Cheapest qualifying host first (DeepInfra answered at 1.5x Baidu/StreamLake's price before this).
-        provider: { sort: 'price', ...(orQuant().length ? { quantizations: orQuant() } : {}) },
+        provider: { sort: 'price', ...(orQuant().length ? { quantizations: orQuant() } : {}), ...orOnly() },
         messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }],
       }),
       });
@@ -184,7 +188,7 @@ async function openrouter({ model, system, prompt, effort = 'medium', timeoutMs 
       const r = await res.json();
       const c = r.choices && r.choices[0];
       return { text: (c && c.message && c.message.content) || '', usage: r.usage || null, costUsd: r.usage && r.usage.cost != null ? r.usage.cost : null,
-        ms: Date.now() - t0, subtype: (c && c.finish_reason) || null, provider: r.provider || null };
+        ms: Date.now() - t0, subtype: (c && c.finish_reason) || null, provider: r.provider || null, id: r.id || null };
     }
     const body = await res.text();
     if (isFundsError(res.status, body)) {
