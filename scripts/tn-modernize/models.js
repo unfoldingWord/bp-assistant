@@ -167,7 +167,8 @@ async function openrouter({ model, system, prompt, effort = 'medium', timeoutMs 
         model, reasoning: { effort }, usage: { include: true },
         // Only full-precision-enough hosts (Benjamin 2026-12-17: the cheapest DeepSeek host runs fp4).
         // TN_MODERNIZE_OR_QUANT="" turns the filter off.
-        ...(orQuant().length ? { provider: { quantizations: orQuant() } } : {}),
+        // Cheapest qualifying host first (DeepInfra answered at 1.5x Baidu/StreamLake's price before this).
+        provider: { sort: 'price', ...(orQuant().length ? { quantizations: orQuant() } : {}) },
         messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }],
       }),
       });
