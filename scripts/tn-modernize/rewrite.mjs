@@ -37,7 +37,7 @@ import path from 'path';
 const require = createRequire(import.meta.url);
 const lib = require('./lib.js');
 const { checkRewrite } = require('./gates.js');
-const { writer, parseJson, makeGuard } = require('./models.js');
+const { writer, parseJson, makeGuard, keyFromEnv, waitForFunds } = require('./models.js');
 const { curlyQuotes } = require('../../src/workspace-tools/usfm-tools.js');
 
 // The bot's own curly_quotes script, so a rewrite never ships straight quotes
@@ -159,15 +159,29 @@ async function runBatch(book, batch, files) {
     if (!g.failures.length) passed.push({ c, r });
   }
 
-  // Gate 5: claim check on the rows every mechanical gate passed. A failure in
-  // this step keeps those rows unchanged (recorded with the reason) instead of
-  // ending the run; an advisory judge's failure only loses its scores.
+  // Gate 5: claim check on the rows every mechanical gate passed. If the check
+  // itself fails (out of budget, a judge down), those rows are NOT recorded, so a
+  // rerun writes and checks them again, and the run stops: carrying on would pay
+  // for rewrites that cannot be checked. An advisory judge's failure only loses its scores.
   if (passed.length) {
     try { await claimCheck(passed, files); } catch (e) {
-      console.error(`[${ts()}] ${book}: claim check failed (${e.message}); ${passed.length} rows kept unchanged`);
-      for (const { r } of passed) { r.reasons.push('claim_check_error'); r.status = 'unchanged'; }
+      const held = new Set(passed.map(({ r }) => r));
+      append(files.results, finish(out.filter((r) => !held.has(r))));
+      throw new Error(`claim check failed (${e.message}); ${passed.length} rows left for a rerun`);
     }
   }
+  append(files.results, finish(out));
+  // Rows whose decline named a better issue get one more try under it. If that
+  // reply is unusable they are not recorded, so a rerun retries them.
+  if (switches.length) {
+    console.log(`[${ts()}] ${book}: ${switches.length} rows switch issue: ${switches.map((c) => `${c.ID} ${c.slug_from}->${c.slug}`).join(', ')}`);
+    return runBatch(book, switches, files);
+  }
+  return true;
+}
+
+/** Results as recorded: a rewrite that did not ship keeps its text as new_rejected. */
+function finish(out) {
   for (const r of out) {
     if (r.status === 'changed' || !r.new) continue;
     r.new_rejected = r.new; r.new = null;
@@ -176,14 +190,7 @@ async function runBatch(book, batch, files) {
     // A switched row that did not ship stays under its own issue.
     if (r.slug_from) { r.reasons.push(`issue_switch_to: ${r.slug}`); r.slug = r.slug_from; delete r.slug_from; }
   }
-  append(files.results, out);
-  // Rows whose decline named a better issue get one more try under it. If that
-  // reply is unusable they are not recorded, so a rerun retries them.
-  if (switches.length) {
-    console.log(`[${ts()}] ${book}: ${switches.length} rows switch issue: ${switches.map((c) => `${c.ID} ${c.slug_from}->${c.slug}`).join(', ')}`);
-    return runBatch(book, switches, files);
-  }
-  return true;
+  return out;
 }
 
 async function claimCheck(passed, files) {
@@ -264,7 +271,14 @@ for (const book of books) {
   console.log(`[${ts()}] ${book}: ${todo.length} rows to rewrite (${done.size} done, ${skips.length} skipped by extract); model ${MODEL}, judge ${JUDGE} (primary ${PRIMARY}) at ${THRESHOLD}`);
   for (let i = 0; i < todo.length; i += BATCH) {
     const batch = todo.slice(i, i + BATCH);
-    const ok = await runBatch(book, batch, files);
+    // An OpenRouter writer waits here, before spending anything, while the account tops up.
+    if (MODEL.includes('/') && !DRY) await waitForFunds(keyFromEnv('OPENROUTER_API_KEY'), `before ${book} batch ${i / BATCH + 1}`);
+    let ok;
+    try { ok = await runBatch(book, batch, files); } catch (e) {
+      console.error(`[${ts()}] ${book}: STOPPED at batch ${i / BATCH + 1}: ${e.message}`);
+      console.error(`[${ts()}] Every recorded row is saved in ${files.results}. Run the same command again to continue from here.`);
+      process.exit(3);
+    }
     if (DRY) break;
     const g = await guard();
     console.log(`[${ts()}] ${book}: batch ${i / BATCH + 1}/${Math.ceil(todo.length / BATCH)} ${ok ? 'recorded' : 'NOT recorded'}; weekly ${g.used ?? '?'}%`);

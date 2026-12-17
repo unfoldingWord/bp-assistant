@@ -5,6 +5,7 @@
 //   jev(...)     TypeSafe's typed-decision endpoint (yes/no questions in,
 //                probabilities out), for the claim check
 //   parseJson()  the first JSON object in a model reply
+//   waitForFunds() pause until OpenRouter has money again (see below)
 //
 // Budget guard: before each Claude call, read the statusline's per-account
 // usage file (~/.claude/rate-limits.<uuid8>.json) and stop at --stop-pct of
@@ -92,6 +93,63 @@ function parseJson(text) {
 // per token on OPENROUTER_API_KEY. Same return shape as claude().
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// OpenRouter money. Three things can run short: the account's credit balance
+// (auto top-up adds $22 when it falls to $3, Benjamin 2026-12-17, and calls can
+// fail with 402 until it lands), the key's monthly limit, and the member budget.
+// Before each batch, and after any 402 or limit error, a run waits until all
+// three have at least TN_MODERNIZE_MIN_USD (default $1), checking once a minute,
+// for up to TN_MODERNIZE_FUNDS_WAIT_H hours (default 48). Nothing is lost while
+// it waits: the batch simply has not been sent yet, or is sent again.
+// ---------------------------------------------------------------------------
+
+const OR_API = 'https://openrouter.ai/api/v1';
+const io = { fetch: (...a) => fetch(...a), sleep: (ms) => new Promise((r) => setTimeout(r, ms)), log: (m) => console.error(m) };
+
+/** { usd, parts } where usd is the smallest of credit balance, key limit left and budget left (null parts ignored). */
+async function openrouterFunds(key) {
+  const h = { headers: { Authorization: `Bearer ${key}` } };
+  const [c, k] = await Promise.all([io.fetch(`${OR_API}/credits`, h), io.fetch(`${OR_API}/key`, h)]);
+  if (!c.ok || !k.ok) throw new Error(`funds check: HTTP ${c.status}/${k.status}`);
+  const cd = (await c.json()).data || {};
+  const kd = (await k.json()).data || {};
+  const budgets = (kd.budgets || []).map((b) => b.remaining_usd).filter((x) => typeof x === 'number');
+  const parts = {
+    credit: typeof cd.total_credits === 'number' ? cd.total_credits - (cd.total_usage || 0) : null,
+    key: typeof kd.limit_remaining === 'number' ? kd.limit_remaining : null,
+    budget: budgets.length ? Math.min(...budgets) : null,
+  };
+  const known = Object.values(parts).filter((x) => x !== null);
+  return { usd: known.length ? Math.min(...known) : Infinity, parts };
+}
+
+async function waitForFunds(key, why = 'before batch') {
+  const minUsd = Number(process.env.TN_MODERNIZE_MIN_USD || 1);
+  const maxMs = Number(process.env.TN_MODERNIZE_FUNDS_WAIT_H || 48) * 3600 * 1000;
+  const pollMs = Number(process.env.TN_MODERNIZE_FUNDS_POLL_S || 60) * 1000;
+  const t0 = Date.now();
+  let said = false;
+  for (;;) {
+    let f = null;
+    try { f = await openrouterFunds(key); } catch (e) { f = { usd: -1, parts: { error: e.message } }; }
+    if (f.usd >= minUsd) {
+      if (said) io.log(`[funds] OpenRouter funds back ($${f.usd.toFixed(2)}); continuing`);
+      return f;
+    }
+    if (!said) {
+      io.log(`[funds] PAUSED ${why}: OpenRouter funds below $${minUsd} (${JSON.stringify(f.parts)}). Waiting for a top-up; checking every ${pollMs / 1000}s for up to ${maxMs / 3600000}h.`);
+      said = true;
+    }
+    if (Date.now() - t0 >= maxMs) throw new Error(`openrouter: funds still below $${minUsd} after ${maxMs / 3600000}h (${JSON.stringify(f.parts)})`);
+    await io.sleep(pollMs);
+  }
+}
+
+/** A reply that means "out of money" rather than a bad request: 402, or a key/budget limit. */
+function isFundsError(status, body) {
+  return status === 402 || ((status === 403 || status === 429) && /credit|limit exceeded|key limit|budget|insufficient/i.test(body));
+}
+
 async function openrouter({ model, system, prompt, effort = 'medium', timeoutMs = 10 * 60 * 1000, tries = 3 }) {
   const key = keyFromEnv('OPENROUTER_API_KEY');
   if (!key) throw new Error('openrouter: set OPENROUTER_API_KEY in the environment or ~/.config/ai-keys.env');
@@ -99,7 +157,7 @@ async function openrouter({ model, system, prompt, effort = 'medium', timeoutMs 
   for (let i = 0; ; i++) {
     let res;
     try {
-      res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      res = await io.fetch(`${OR_API}/chat/completions`, {
       method: 'POST',
       signal: AbortSignal.timeout(timeoutMs),
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, 'X-Title': 'tn-modernize' },
@@ -119,11 +177,18 @@ async function openrouter({ model, system, prompt, effort = 'medium', timeoutMs 
       return { text: (c && c.message && c.message.content) || '', usage: r.usage || null, costUsd: r.usage && r.usage.cost != null ? r.usage.cost : null,
         ms: Date.now() - t0, subtype: (c && c.finish_reason) || null };
     }
-    if ([429, 500, 502, 503, 504].includes(res.status) && i < tries - 1) {
-      await new Promise((r) => setTimeout(r, 5000 * 2 ** i));
+    const body = await res.text();
+    if (isFundsError(res.status, body)) {
+      // Out of money is not a failed try: wait for the top-up, then send the same request again.
+      await waitForFunds(key, `after HTTP ${res.status} (${body.slice(0, 120)})`);
+      i--;
       continue;
     }
-    throw new Error(`openrouter: HTTP ${res.status} ${(await res.text()).slice(0, 300)}`);
+    if ([429, 500, 502, 503, 504].includes(res.status) && i < tries - 1) {
+      await io.sleep(5000 * 2 ** i);
+      continue;
+    }
+    throw new Error(`openrouter: HTTP ${res.status} ${body.slice(0, 300)}`);
   }
 }
 
@@ -180,4 +245,4 @@ async function jev({ state, questions, model = 'jev-latest', tries = 4 }) {
   }
 }
 
-module.exports = { claude, openrouter, writer, jev, parseJson, makeGuard };
+module.exports = { claude, openrouter, writer, jev, parseJson, makeGuard, keyFromEnv, openrouterFunds, waitForFunds, isFundsError, _io: io };
