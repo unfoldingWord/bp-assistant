@@ -145,6 +145,8 @@ async function waitForFunds(key, why = 'before batch') {
   }
 }
 
+const orQuant = () => String(process.env.TN_MODERNIZE_OR_QUANT ?? 'fp8,fp16,bf16').split(',').map((x) => x.trim()).filter(Boolean);
+
 /** A reply that means "out of money" rather than a bad request: 402, or a key/budget limit. */
 function isFundsError(status, body) {
   return status === 402 || ((status === 403 || status === 429) && /credit|limit exceeded|key limit|budget|insufficient/i.test(body));
@@ -163,6 +165,9 @@ async function openrouter({ model, system, prompt, effort = 'medium', timeoutMs 
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, 'X-Title': 'tn-modernize' },
       body: JSON.stringify({
         model, reasoning: { effort }, usage: { include: true },
+        // Only full-precision-enough hosts (Benjamin 2026-12-17: the cheapest DeepSeek host runs fp4).
+        // TN_MODERNIZE_OR_QUANT="" turns the filter off.
+        ...(orQuant().length ? { provider: { quantizations: orQuant() } } : {}),
         messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }],
       }),
       });
@@ -175,7 +180,7 @@ async function openrouter({ model, system, prompt, effort = 'medium', timeoutMs 
       const r = await res.json();
       const c = r.choices && r.choices[0];
       return { text: (c && c.message && c.message.content) || '', usage: r.usage || null, costUsd: r.usage && r.usage.cost != null ? r.usage.cost : null,
-        ms: Date.now() - t0, subtype: (c && c.finish_reason) || null };
+        ms: Date.now() - t0, subtype: (c && c.finish_reason) || null, provider: r.provider || null };
     }
     const body = await res.text();
     if (isFundsError(res.status, body)) {
