@@ -20,6 +20,7 @@
 # such as TN_MODERNIZE_OR_ORDER can change mid-run (the change applies from the
 # next start; kill the node process to apply it now; finished rows are kept).
 # Create $TN_MODERNIZE_DIR/STOP to end the loop before its next start.
+# Several copies may run at once on different books (one per book list).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 W="${TN_MODERNIZE_DIR:?set TN_MODERNIZE_DIR}"
@@ -78,7 +79,8 @@ publish() { # $1 = BOOK
   if [ "$(curl -s -o /dev/null -w '%{http_code}' "https://git.door43.org/api/v1/repos/unfoldingWord/en_tn/branches/$br")" = 200 ]; then
     say "$br already on Door43, not publishing again"; return 0
   fi
-  TN_MODERNIZE_DIR="$W" node "$HERE/publish.mjs" --branch "$br" "$B" >> "$LOG" 2>&1 && say "$br published" || say "$br publish FAILED (see above)"
+  # Workers running side by side share one en_tn clone for publishing: take turns.
+  flock "$W/publish.lock" env TN_MODERNIZE_DIR="$W" node "$HERE/publish.mjs" --branch "$br" "$B" >> "$LOG" 2>&1 && say "$br published" || say "$br publish FAILED (see above)"
 }
 
 for B in "$@"; do
