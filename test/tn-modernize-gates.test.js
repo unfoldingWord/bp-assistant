@@ -262,3 +262,11 @@ test('O1-O3: braces, the letter\'s recipients, and the audience named in a "we" 
   const b = checkRewrite({ ...candidate, ult: 'to whom {be} the glory forever.' }, { template_id: 'figs-metonymy-01', note: GOOD.replace('**Edom**', '**be the glory**') });
   assert.ok(!b.failures.includes('bold_not_in_ult'));
 });
+
+test('O6: bold ignores capital letters but still holds words not in the verse', () => {
+  const c = { ...candidate, ult: 'Grace, mercy, and peace will be with us.' };
+  const ok = checkRewrite(c, { template_id: 'figs-metonymy-01', note: GOOD.replace('**Edom**', '**grace**') });
+  assert.ok(!ok.failures.includes('bold_not_in_ult'), JSON.stringify(ok.detail));
+  const bad = checkRewrite(c, { template_id: 'figs-metonymy-01', note: GOOD.replace('**Edom**', '**kindness**') });
+  assert.deepEqual(bad.detail.bold_not_in_ult, ['kindness']);
+});

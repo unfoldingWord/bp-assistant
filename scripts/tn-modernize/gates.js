@@ -153,7 +153,9 @@ function checkRewrite(candidate, proposal, { names = new Set() } = {}) {
   const ult = ws(candidate.ult);
   // ULT supplied words carry braces ("{be} the glory"); bold may leave them out (O1).
   const ultBare = ws(String(candidate.ult).replace(/[{}]/g, ''));
-  const badBold = bolds(note).filter((b) => !ult.includes(ws(b)) && !ultBare.includes(ws(b.replace(/[{}]/g, ''))));
+  // Capital letters are ignored: a sentence-opening **Grace** may be bolded as **grace** (O6, Benjamin 2026-12-18).
+  const ultLow = ult.toLowerCase(), ultBareLow = ultBare.toLowerCase();
+  const badBold = bolds(note).filter((b) => !ultLow.includes(ws(b).toLowerCase()) && !ultBareLow.includes(ws(b.replace(/[{}]/g, '')).toLowerCase()));
   if (badBold.length) { failures.push('bold_not_in_ult'); detail.bold_not_in_ult = badBold; }
   // ...and ULT words the old note pointed at are still mentioned.
   const oldSpans = [...bolds(candidate.prose), ...curlyQuoted(candidate.prose)].filter((s) => ult.includes(ws(s)));
