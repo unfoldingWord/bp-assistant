@@ -11,7 +11,7 @@
 #      already changed).
 #   2. rewrite.mjs until it exits 0. Exit 3 (a batch failed, or funds ran out
 #      and the wait ended) restarts after 2 minutes; the weekly budget guard
-#      waits an hour; anything else restarts after 5 minutes. A book that keeps
+#      waits an hour, the five-hour limit waits for its reset; anything else restarts after 5 minutes. A book that keeps
 #      failing ($MAX_TRIES starts) stops the loop.
 #   3. publish.mjs --branch tn-modernize-<BOOK>, unless that branch is already
 #      on Door43. A failed publish is logged and the loop goes on.
@@ -67,7 +67,11 @@ rewrite() { # $1 = BOOK; returns 0 when the book is done
       --batch 10 --limits "$LIMITS" --stop-pct "${TN_MODERNIZE_STOP_PCT:-65}" "$B" >> "$LOG" 2>&1
     code=$?
     [ "$code" -eq 0 ] && { say "$B done"; return 0; }
-    if [ "$code" -eq 3 ]; then say "$B stopped (exit 3), restarting in 2 minutes"; sleep 120
+    # Near the Claude five-hour limit the Haiku checks fail: wait for its reset, without counting a try.
+    local wait5
+    wait5=$(python3 -I -c 'import json,sys,time; f=json.load(open(sys.argv[1]))["rate_limits"].get("five_hour") or {}; print(max(0,int(f.get("resets_at",0)-time.time()))+60 if f.get("used_percentage",0)>=90 else 0)' "$LIMITS" 2>/dev/null || echo 0)
+    if [ "${wait5:-0}" -gt 0 ]; then say "$B stopped near the Claude five-hour limit, waiting $((wait5 / 60)) minutes"; tries=$((tries - 1)); sleep "$wait5"
+    elif [ "$code" -eq 3 ]; then say "$B stopped (exit 3), restarting in 2 minutes"; sleep 120
     elif tail -n 30 "$LOG" | grep -q 'budget guard: weekly usage'; then say "$B paused by the weekly budget guard, retrying in 1 hour"; tries=$((tries - 1)); sleep 3600
     else say "$B exited $code, restarting in 5 minutes"; sleep 300
     fi
