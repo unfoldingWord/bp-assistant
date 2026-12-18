@@ -239,3 +239,15 @@ test('speaker check allows a title and a negative: "John the Baptist is using", 
     assert.ok(r.warnings.includes('speaker_inferred'), lead);
   }
 });
+
+test('naming the book\'s traditional author is neither a hold nor a review flag', () => {
+  const gal = { ...candidate, book: 'GAL' };
+  const note = GOOD.replace('This message is about the people, not the land.', 'In this verse, Paul means the people, not the land.');
+  const r = checkRewrite(gal, { template_id: 'figs-metonymy-01', note });
+  assert.deepEqual(r.failures, []);
+  assert.ok(!r.warnings.includes('speaker_inferred'));
+  assert.deepEqual(r.detail.author_named, ['Paul']);
+  // In a book without a settled author the same name is still a guess to check.
+  const heb = checkRewrite({ ...gal, book: 'HEB' }, { template_id: 'figs-metonymy-01', note });
+  assert.ok(heb.warnings.includes('speaker_inferred'));
+});

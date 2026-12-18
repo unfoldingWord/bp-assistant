@@ -36,7 +36,7 @@ import path from 'path';
 
 const require = createRequire(import.meta.url);
 const lib = require('./lib.js');
-const { checkRewrite } = require('./gates.js');
+const { checkRewrite, AUTHORS } = require('./gates.js');
 const { writer, parseJson, makeGuard, orKey, waitForFunds } = require('./models.js');
 const { curlyQuotes } = require('../../src/workspace-tools/usfm-tools.js');
 
@@ -105,6 +105,8 @@ async function runBatch(book, batch, files) {
     templates: Object.fromEntries(ask.map((c) => [c.slug, c.templates])),
     // A first pass may name a better issue from this list; a switched row cannot switch again.
     ...(ask.some((c) => !c.slug_from) ? { other_issues: lib.issuesWithTemplates() } : {}),
+    // The book's traditional author: naming him is not a guess (Benjamin, 2026-12-17).
+    ...(AUTHORS[book] ? { author: AUTHORS[book][0] } : {}),
     rows: ask.map((c) => ({ ID: c.ID, Reference: c.Reference, issue: c.slug, old_note: c.prose, ult: c.ult })),
   };
   if (DRY) {

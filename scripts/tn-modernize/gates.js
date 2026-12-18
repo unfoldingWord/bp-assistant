@@ -47,6 +47,23 @@ const curlyQuoted = (note) => [...proseOnly(note).matchAll(/“([^“”]+)”/g
 // Words a rewrite may legitimately drop or swap: the style guide replaces
 // "Hebrew"/"Greek"/"Aramaic" with "the original language", and these open or
 // structure template sentences rather than carry content.
+// The book's traditional author, as conservative Christians accept it. Naming
+// him ("Paul means") is not a guess to check (Benjamin, 2026-12-17). Books whose
+// author tradition is split or silent (Judges, Ruth, Samuel, Kings, Chronicles,
+// Esther, Job, Psalms, Hebrews) are left out, so a name there still flags.
+const AUTHORS = {
+  GEN: ['Moses'], EXO: ['Moses'], LEV: ['Moses'], NUM: ['Moses'], DEU: ['Moses'], JOS: ['Joshua'],
+  EZR: ['Ezra'], NEH: ['Nehemiah'], PRO: ['Solomon'], ECC: ['Solomon'], SNG: ['Solomon'],
+  ISA: ['Isaiah'], JER: ['Jeremiah'], LAM: ['Jeremiah'], EZK: ['Ezekiel'], DAN: ['Daniel'],
+  HOS: ['Hosea'], JOL: ['Joel'], AMO: ['Amos'], OBA: ['Obadiah'], JON: ['Jonah'], MIC: ['Micah'],
+  NAM: ['Nahum'], HAB: ['Habakkuk'], ZEP: ['Zephaniah'], HAG: ['Haggai'], ZEC: ['Zechariah'], MAL: ['Malachi'],
+  MAT: ['Matthew'], MRK: ['Mark'], LUK: ['Luke'], JHN: ['John'], ACT: ['Luke'],
+  ROM: ['Paul'], '1CO': ['Paul'], '2CO': ['Paul'], GAL: ['Paul'], EPH: ['Paul'], PHP: ['Paul'], COL: ['Paul'],
+  '1TH': ['Paul'], '2TH': ['Paul'], '1TI': ['Paul'], '2TI': ['Paul'], TIT: ['Paul'], PHM: ['Paul'],
+  JAS: ['James'], '1PE': ['Peter'], '2PE': ['Peter'], '1JN': ['John'], '2JN': ['John'], '3JN': ['John'],
+  JUD: ['Jude'], REV: ['John'],
+};
+
 const CAP_EXEMPT = new Set(['I', 'Hebrew', 'Greek', 'Aramaic', 'ULT', 'UST', 'Alternate', 'If', 'Here', 'This', 'The', 'These',
   'It', 'In', 'You', 'Your', 'See', 'Use', 'A', 'An', 'So', 'Or', 'And', 'But', 'For', 'When', 'As', 'There', 'That', 'They',
   'He', 'She', 'We', 'His', 'Her', 'Their', 'Some', 'Many', 'Other', 'Translate', 'Consider',
@@ -157,8 +174,12 @@ function checkRewrite(candidate, proposal, { names = new Set() } = {}) {
 
   // G4 names and references survive.
   const lostNames = properNouns(candidate.prose, candidate.ult).filter((w) => !new RegExp(`\\b${w}\\b`).test(note));
-  const lostSpeakers = lostNames.filter((w) => inSpeakerRole(candidate.prose, w));
-  const lostOther = lostNames.filter((w) => !lostSpeakers.includes(w));
+  const authorsHere = AUTHORS[candidate.book] || [];
+  // Dropping the book's author ("Paul is using" -> "The expression") needs no check either.
+  const authorDropped = lostNames.filter((w) => authorsHere.includes(w) && inSpeakerRole(candidate.prose, w));
+  if (authorDropped.length) { warnings.push('author_dropped'); detail.author_dropped = authorDropped; }
+  const lostSpeakers = lostNames.filter((w) => inSpeakerRole(candidate.prose, w) && !authorDropped.includes(w));
+  const lostOther = lostNames.filter((w) => !lostSpeakers.includes(w) && !authorDropped.includes(w));
   if (lostSpeakers.length) { warnings.push('speaker_name_dropped'); detail.speaker_name_dropped = lostSpeakers; }
   if (lostOther.length) { failures.push('proper_noun_dropped'); detail.proper_noun_dropped = lostOther; }
   // ...and none is added. A name in neither the old note nor the verse was
@@ -166,7 +187,12 @@ function checkRewrite(candidate, proposal, { names = new Set() } = {}) {
   // one taken from the verse ships flagged for a human look.
   const has = (text, w) => new RegExp(`\\b${w}\\b`).test(text);
   const atAnyPosition = (proseOnly(note).match(/\b[A-Z][a-z]+\b/g) || []).filter((w) => names.has(w) && !CAP_EXEMPT.has(w));
-  const added = [...new Set([...properNouns(note, candidate.ult), ...atAnyPosition])].filter((w) => !has(candidate.prose, w));
+  const authors = AUTHORS[candidate.book] || [];
+  const newNames = [...new Set([...properNouns(note, candidate.ult), ...atAnyPosition])].filter((w) => !has(candidate.prose, w));
+  // The book's author needs no check, wherever he is named.
+  const authorNamed = newNames.filter((w) => authors.includes(w));
+  if (authorNamed.length) { warnings.push('author_named'); detail.author_named = authorNamed; }
+  const added = newNames.filter((w) => !authors.includes(w));
   // A name in the template's own wording ("asking God to bless") is not the
   // model's inference, but it may be example text left unreplaced: flag it.
   const fromTemplate = added.filter((w) => !has(candidate.ult, w) && tpl && has(tpl.template, w));
@@ -208,4 +234,4 @@ function bookNames(ultText) {
   return [...new Set(midSentenceCaps(text))].filter((w) => !CAP_EXEMPT.has(w) && !lower.has(w.toLowerCase())).sort();
 }
 
-module.exports = { checkRewrite, ats, bolds, properNouns, references, bookNames };
+module.exports = { AUTHORS, checkRewrite, ats, bolds, properNouns, references, bookNames };
