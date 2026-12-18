@@ -152,6 +152,10 @@ async function waitForFunds(key, why = 'before batch') {
 const orKey = () => keyFromEnv('OPENROUTER_RETENTION_KEY') || keyFromEnv('OPENROUTER_API_KEY');
 // TN_MODERNIZE_OR_ONLY=baidu,... sends only to those hosts, no fallback (for tracing a host).
 const orOnly = () => { const o = String(process.env.TN_MODERNIZE_OR_ONLY || '').split(',').map((x) => x.trim()).filter(Boolean); return o.length ? { only: o, allow_fallbacks: false } : {}; };
+// TN_MODERNIZE_OR_ORDER=streamlake,siliconflow tries those hosts first, in order, then
+// falls back as usual. OpenRouter's price sort reads list prices and ignores a
+// host's discount, so a discounted host has to be named here.
+const orOrder = () => String(process.env.TN_MODERNIZE_OR_ORDER || '').split(',').map((x) => x.trim()).filter(Boolean);
 const orQuant = () => String(process.env.TN_MODERNIZE_OR_QUANT ?? 'fp8,fp16,bf16').split(',').map((x) => x.trim()).filter(Boolean);
 
 /** A reply that means "out of money" rather than a bad request: 402, or a key/budget limit. */
@@ -175,7 +179,7 @@ async function openrouter({ model, system, prompt, effort = 'medium', timeoutMs 
         // Only full-precision-enough hosts (Benjamin 2026-12-17: the cheapest DeepSeek host runs fp4).
         // TN_MODERNIZE_OR_QUANT="" turns the filter off.
         // Cheapest qualifying host first (DeepInfra answered at 1.5x Baidu/StreamLake's price before this).
-        provider: { sort: 'price', ...(orQuant().length ? { quantizations: orQuant() } : {}), ...orOnly() },
+        provider: { ...(orOrder().length ? { order: orOrder() } : { sort: 'price' }), ...(orQuant().length ? { quantizations: orQuant() } : {}), ...orOnly() },
         messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }],
       }),
       });
