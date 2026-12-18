@@ -267,8 +267,26 @@ if (REVERDICT) {
   process.exit(0);
 }
 
+// One process per book: workers running side by side meet on a book at most
+// once, and the later one leaves it alone (exit 4) instead of writing the same rows.
+function lockBook(dir) {
+  const f = path.join(dir, '.lock');
+  for (let i = 0; i < 2; i++) {
+    try { fs.writeFileSync(f, String(process.pid), { flag: 'wx' }); break; } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      const pid = Number(fs.readFileSync(f, 'utf8'));
+      let alive = false;
+      try { process.kill(pid, 0); alive = true; } catch (k) { alive = k.code === 'EPERM'; }
+      if (alive && pid !== process.pid) { console.error(`[${ts()}] ${path.basename(dir)}: another process (${pid}) is working on this book; leaving it`); process.exit(4); }
+      fs.rmSync(f, { force: true });
+    }
+  }
+  process.on('exit', () => { try { if (fs.readFileSync(f, 'utf8') === String(process.pid)) fs.rmSync(f); } catch {} });
+}
+
 for (const book of books) {
   const dir = path.join(lib.WORK_DIR, 'output/modernize', book);
+  if (!DRY) lockBook(dir);
   const files = { results: path.join(dir, 'results.jsonl'), calls: path.join(dir, 'calls.jsonl'), raw: path.join(dir, 'unusable-replies.txt') };
   const candidates = readJsonl(path.join(dir, 'candidates.jsonl'));
   files.names = new Set(JSON.parse(fs.readFileSync(path.join(dir, 'extract.json'), 'utf8')).names || []);

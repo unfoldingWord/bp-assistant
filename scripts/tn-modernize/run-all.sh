@@ -20,7 +20,8 @@
 # such as TN_MODERNIZE_OR_ORDER can change mid-run (the change applies from the
 # next start; kill the node process to apply it now; finished rows are kept).
 # Create $TN_MODERNIZE_DIR/STOP to end the loop before its next start.
-# Several copies may run at once on different books (one per book list).
+# Several copies may run at once. Two lists may share books if one runs them in
+# the opposite order: a per-book lock in rewrite.mjs (exit 4) keeps them apart.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 W="${TN_MODERNIZE_DIR:?set TN_MODERNIZE_DIR}"
@@ -67,6 +68,9 @@ rewrite() { # $1 = BOOK; returns 0 when the book is done
       --batch 10 --limits "$LIMITS" --stop-pct "${TN_MODERNIZE_STOP_PCT:-65}" "$B" >> "$LOG" 2>&1
     code=$?
     [ "$code" -eq 0 ] && { say "$B done"; return 0; }
+    # Exit 4: another worker holds this book. Workers meet like this only where
+    # one list runs forward and another backward, so this worker is finished.
+    [ "$code" -eq 4 ] && { say "$B belongs to another worker, ending this worker"; exit 0; }
     # Near the Claude five-hour limit the Haiku checks fail: wait for its reset, without counting a try.
     local wait5
     wait5=$(python3 -I -c 'import json,sys,time; f=json.load(open(sys.argv[1]))["rate_limits"].get("five_hour") or {}; print(max(0,int(f.get("resets_at",0)-time.time()))+60 if f.get("used_percentage",0)>=90 else 0)' "$LIMITS" 2>/dev/null || echo 0)
@@ -80,11 +84,13 @@ rewrite() { # $1 = BOOK; returns 0 when the book is done
 
 publish() { # $1 = BOOK
   local B="$1" br="tn-modernize-$1"
+  exec 9>"$W/publish.lock"; flock 9   # one publish at a time, and the branch check inside the turn
   if [ "$(curl -s -o /dev/null -w '%{http_code}' "https://git.door43.org/api/v1/repos/unfoldingWord/en_tn/branches/$br")" = 200 ]; then
-    say "$br already on Door43, not publishing again"; return 0
+    say "$br already on Door43, not publishing again"; flock -u 9; return 0
   fi
-  # Workers running side by side share one en_tn clone for publishing: take turns.
-  flock "$W/publish.lock" env TN_MODERNIZE_DIR="$W" node "$HERE/publish.mjs" --branch "$br" "$B" >> "$LOG" 2>&1 && say "$br published" || say "$br publish FAILED (see above)"
+  # Workers running side by side share one en_tn clone for publishing.
+  TN_MODERNIZE_DIR="$W" node "$HERE/publish.mjs" --branch "$br" "$B" >> "$LOG" 2>&1 && say "$br published" || say "$br publish FAILED (see above)"
+  flock -u 9
 }
 
 for B in "$@"; do
