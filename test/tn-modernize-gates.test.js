@@ -50,12 +50,12 @@ test('G3: an rc link left in the note fails', () => {
   assert.ok(run(GOOD + ' (See also: [[rc://*/ta/man/translate/figs-synecdoche]])').failures.includes('link_in_note'));
 });
 
-test('G4: a dropped name or scripture reference fails', () => {
+test('G4: a dropped scripture reference fails; a dropped name ships flagged (O4)', () => {
   const r = run(GOOD.replace('the land of Edom', 'that land'));
   assert.deepEqual(r.failures, []); // Edom survives in the bold span and the AT
   const noName = checkRewrite({ ...candidate, prose: candidate.prose.replace('the land that they live in', 'the land where Esau’s descendants live') },
     { template_id: 'figs-metonymy-01', note: GOOD });
-  assert.ok(noName.failures.includes('proper_noun_dropped'));
+  assert.ok(noName.warnings.includes('proper_noun_dropped') && !noName.failures.includes('proper_noun_dropped'));
   assert.deepEqual(noName.detail.proper_noun_dropped, ['Esau']);
   assert.ok(run(GOOD.replace(' See [1:8](../01/08.md).', '')).failures.includes('reference_dropped'));
 });
@@ -93,7 +93,7 @@ test('template matching resolves choice lists and allows extra sentences between
 test('review fixes: prose after an AT is still checked; unbracketed old ATs, no-op rewrites and untestable templates fail', () => {
   const tail = { ...candidate, prose: candidate.prose + ' This judgment came through Obadiah.' };
   const dropped = checkRewrite(tail, { template_id: 'figs-metonymy-01', note: GOOD + ' This judgment came through the prophet.' });
-  assert.ok(dropped.failures.includes('proper_noun_dropped'), 'a name after the AT on the same line is checked');
+  assert.ok(dropped.warnings.includes('proper_noun_dropped'), 'a name after the AT on the same line is checked');
 
   const quotedAt = { ...candidate, prose: candidate.prose.replace('[concerning the people of Edom.]', '“concerning the people of Edom.”') };
   assert.ok(checkRewrite(quotedAt, { template_id: 'figs-metonymy-01', note: GOOD }).failures.includes('old_at_unbracketed'));
@@ -210,16 +210,16 @@ test('a claim only one judge doubts ships for review; one both doubt is held', (
   assert.strictEqual(claimVerdict(claims, [0.9, 0.5], 0.8).pass, false);
 });
 
-test('F1/D8: a speaker name dropped or guessed ships flagged; other names still hold the row', () => {
+test('F1/D8: a speaker name dropped or guessed ships flagged; so does any other dropped name (O4)', () => {
   // F1: the old note names the speaker and the rewrite loses it.
   const spoken = { ...candidate, prose: 'Obadiah is speaking of the people as **Edom**. ' + candidate.prose };
   const lost = checkRewrite(spoken, { template_id: 'figs-metonymy-01', note: GOOD });
   assert.ok(!lost.failures.includes('proper_noun_dropped'));
   assert.ok(lost.warnings.includes('speaker_name_dropped'));
   assert.deepEqual(lost.detail.speaker_name_dropped, ['Obadiah']);
-  // A name in any other role is still information that must survive.
+  // A name in any other role ships too, flagged (O4, Benjamin 2026-12-17).
   const other = { ...candidate, prose: candidate.prose.replace('the land that they live in', 'the land where Esau’s descendants live') };
-  assert.ok(checkRewrite(other, { template_id: 'figs-metonymy-01', note: GOOD }).failures.includes('proper_noun_dropped'));
+  assert.ok(checkRewrite(other, { template_id: 'figs-metonymy-01', note: GOOD }).warnings.includes('proper_noun_dropped'));
   // D8: the model guesses a speaker neither the old note nor the verse names.
   const names = { names: new Set(['Isaiah']) }; // the book's names (bookNames), so a sentence-opening name is seen
   const guess = checkRewrite(candidate, { template_id: 'figs-metonymy-01', note: GOOD.replace('Here, **Edom** represents', 'Isaiah is using **Edom** to represent') }, names);
@@ -250,4 +250,15 @@ test('naming the book\'s traditional author is neither a hold nor a review flag'
   // In a book without a settled author the same name is still a guess to check.
   const heb = checkRewrite({ ...gal, book: 'HEB' }, { template_id: 'figs-metonymy-01', note });
   assert.ok(heb.warnings.includes('speaker_inferred'));
+});
+
+test('O1-O3: braces, the letter\'s recipients, and the audience named in a "we" template', () => {
+  const gal = { ...candidate, book: 'GAL', ult: 'to whom {be} the glory forever. We have heard a message.',
+    prose: 'Here, **we** is exclusive. Alternate translation: [we]',
+    templates: [{ id: 'figs-exclusive-01', type: 'generic', template: 'By **us**, SPEAKER means himself and his friends but not those to whom he is speaking, so use the exclusive form of that word in your translation if your language marks that distinction.' }] };
+  const r = checkRewrite(gal, { template_id: 'figs-exclusive-01', note: 'By **We**, Paul means himself and his friends but not the Galatians, so use the exclusive form of that word in your translation if your language marks that distinction. Alternate translation: [we]' });
+  assert.ok(!r.failures.includes('template_phrase_missing'), JSON.stringify(r));
+  assert.ok(!r.failures.includes('name_added'));
+  const b = checkRewrite({ ...candidate, ult: 'to whom {be} the glory forever.' }, { template_id: 'figs-metonymy-01', note: GOOD.replace('**Edom**', '**be the glory**') });
+  assert.ok(!b.failures.includes('bold_not_in_ult'));
 });

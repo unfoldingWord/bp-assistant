@@ -98,6 +98,14 @@ function result(c, fields) {
   };
 }
 
+/** True when a and b differ by one inserted, deleted or changed character. */
+function oneEditApart(a, b) {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  const tail = (x, y) => x.slice(i + 1) === y.slice(i + (x.length === y.length ? 1 : 0));
+  return a.length >= b.length ? tail(a, b) || a.slice(i + 1) === b.slice(i) : b.slice(i + 1) === a.slice(i);
+}
+
 async function runBatch(book, batch, files) {
   // Each issue's template variants go once per batch, not once per row.
   const ask = batch.filter((c) => !EDITS.has(c.ID));
@@ -150,10 +158,16 @@ async function runBatch(book, batch, files) {
       continue;
     }
     p.note = curl(String(p.note || ''));
+    // O5: a template id one letter off a real variant ("figs-metonyy-01") is that variant.
+    if (!c.templates.some((t) => t.id === p.template_id)) {
+      // Same variant number only: a made-up "-05" is not snapped to a real "-04".
+      const near = c.templates.filter((t) => t.id.slice(-3) === String(p.template_id || '').slice(-3) && oneEditApart(t.id, String(p.template_id || '')));
+      if (near.length === 1) p.template_id = near[0].id;
+    }
     const g = checkRewrite(c, p, { names: files.names });
     // Benjamin, 2026-10-19: no invented alternate translations; tag the row instead.
     // F1/D8 (Benjamin, 2026-12-01): a dropped or guessed speaker name ships for a person to check.
-    const speakerCheck = g.warnings.includes('speaker_name_dropped') || g.warnings.includes('speaker_inferred');
+    const speakerCheck = ['speaker_name_dropped', 'speaker_inferred', 'proper_noun_dropped'].some((w) => g.warnings.includes(w));
     const tags = [...(review || speakerCheck ? [lib.REVIEW_TAGS.human] : []), ...(g.warnings.includes('template_at_omitted') ? [lib.REVIEW_TAGS.at] : []),
       ...(c.slug_from ? [lib.REVIEW_TAGS.issue] : [])];
     const r = result(c, { ...(EDITS.has(c.ID) ? { model: 'reviewer edit' } : {}), new: p.note, template_id: p.template_id, reasons: g.failures, warnings: g.warnings, gate_detail: g.detail, dropped_links: dropped, review, tags_add: tags });

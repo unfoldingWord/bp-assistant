@@ -64,6 +64,17 @@ const AUTHORS = {
   JUD: ['Jude'], REV: ['John'],
 };
 
+// The people a letter is written to (Benjamin, 2026-12-17, O2): like the author,
+// naming or dropping them needs no check.
+const RECIPIENTS = {
+  LUK: ['Theophilus'], ACT: ['Theophilus'],
+  ROM: ['Romans', 'Roman'], '1CO': ['Corinthians', 'Corinthian'], '2CO': ['Corinthians', 'Corinthian'],
+  GAL: ['Galatians', 'Galatian', 'Galatia'], EPH: ['Ephesians', 'Ephesian', 'Ephesus'], PHP: ['Philippians', 'Philippian', 'Philippi'],
+  COL: ['Colossians', 'Colossian', 'Colossae'], '1TH': ['Thessalonians', 'Thessalonian', 'Thessalonica'], '2TH': ['Thessalonians', 'Thessalonian', 'Thessalonica'],
+  '1TI': ['Timothy'], '2TI': ['Timothy'], TIT: ['Titus'], PHM: ['Philemon'], '3JN': ['Gaius'],
+};
+const known = (book) => [...(AUTHORS[book] || []), ...(RECIPIENTS[book] || [])];
+
 const CAP_EXEMPT = new Set(['I', 'Hebrew', 'Greek', 'Aramaic', 'ULT', 'UST', 'Alternate', 'If', 'Here', 'This', 'The', 'These',
   'It', 'In', 'You', 'Your', 'See', 'Use', 'A', 'An', 'So', 'Or', 'And', 'But', 'For', 'When', 'As', 'There', 'That', 'They',
   'He', 'She', 'We', 'His', 'Her', 'Their', 'Some', 'Many', 'Other', 'Translate', 'Consider',
@@ -140,7 +151,9 @@ function checkRewrite(candidate, proposal, { names = new Set() } = {}) {
 
   // G1 bold spans are ULT text for this verse.
   const ult = ws(candidate.ult);
-  const badBold = bolds(note).filter((b) => !ult.includes(ws(b)));
+  // ULT supplied words carry braces ("{be} the glory"); bold may leave them out (O1).
+  const ultBare = ws(String(candidate.ult).replace(/[{}]/g, ''));
+  const badBold = bolds(note).filter((b) => !ult.includes(ws(b)) && !ultBare.includes(ws(b.replace(/[{}]/g, ''))));
   if (badBold.length) { failures.push('bold_not_in_ult'); detail.bold_not_in_ult = badBold; }
   // ...and ULT words the old note pointed at are still mentioned.
   const oldSpans = [...bolds(candidate.prose), ...curlyQuoted(candidate.prose)].filter((s) => ult.includes(ws(s)));
@@ -174,20 +187,21 @@ function checkRewrite(candidate, proposal, { names = new Set() } = {}) {
 
   // G4 names and references survive.
   const lostNames = properNouns(candidate.prose, candidate.ult).filter((w) => !new RegExp(`\\b${w}\\b`).test(note));
-  const authorsHere = AUTHORS[candidate.book] || [];
+  const authorsHere = known(candidate.book);
   // Dropping the book's author ("Paul is using" -> "The expression") needs no check either.
-  const authorDropped = lostNames.filter((w) => authorsHere.includes(w) && inSpeakerRole(candidate.prose, w));
+  const authorDropped = lostNames.filter((w) => authorsHere.includes(w));
   if (authorDropped.length) { warnings.push('author_dropped'); detail.author_dropped = authorDropped; }
   const lostSpeakers = lostNames.filter((w) => inSpeakerRole(candidate.prose, w) && !authorDropped.includes(w));
   const lostOther = lostNames.filter((w) => !lostSpeakers.includes(w) && !authorDropped.includes(w));
   if (lostSpeakers.length) { warnings.push('speaker_name_dropped'); detail.speaker_name_dropped = lostSpeakers; }
-  if (lostOther.length) { failures.push('proper_noun_dropped'); detail.proper_noun_dropped = lostOther; }
+  // O4 (Benjamin, 2026-12-17): a dropped side name ships tagged for review; the claim check catches a lost point.
+  if (lostOther.length) { warnings.push('proper_noun_dropped'); detail.proper_noun_dropped = lostOther; }
   // ...and none is added. A name in neither the old note nor the verse was
   // worked out by the model (a speaker it inferred), so the row keeps its text;
   // one taken from the verse ships flagged for a human look.
   const has = (text, w) => new RegExp(`\\b${w}\\b`).test(text);
   const atAnyPosition = (proseOnly(note).match(/\b[A-Z][a-z]+\b/g) || []).filter((w) => names.has(w) && !CAP_EXEMPT.has(w));
-  const authors = AUTHORS[candidate.book] || [];
+  const authors = known(candidate.book);
   const newNames = [...new Set([...properNouns(note, candidate.ult), ...atAnyPosition])].filter((w) => !has(candidate.prose, w));
   // The book's author needs no check, wherever he is named.
   const authorNamed = newNames.filter((w) => authors.includes(w));
@@ -211,7 +225,13 @@ function checkRewrite(candidate, proposal, { names = new Set() } = {}) {
 
   // G6 the note now follows the template it names.
   if (tpl) {
-    const f = followsTemplate(note, tpl.template, tpl.id);
+    let f = followsTemplate(note, tpl.template, tpl.id);
+    // O3: "those to whom he is speaking" may name the audience ("the Galatians").
+    const aud = RECIPIENTS[candidate.book] || [];
+    if (!f.ok && aud.length && /those to whom he is speaking/.test(tpl.template)) {
+      const named = note.replace(new RegExp(`\\bthe (?:${aud.join('|')})(?: believers)?\\b`, 'g'), 'those to whom he is speaking');
+      if (named !== note) f = followsTemplate(named, tpl.template, tpl.id);
+    }
     if (!f.phrase) failures.push('template_untestable'); // no fixed phrase to prove the note follows it
     else if (!f.ok) { failures.push('template_phrase_missing'); detail.template_phrase = f.phrase; }
     const left = leftoverPlaceholders(note, tpl.template, candidate);
@@ -234,4 +254,4 @@ function bookNames(ultText) {
   return [...new Set(midSentenceCaps(text))].filter((w) => !CAP_EXEMPT.has(w) && !lower.has(w.toLowerCase())).sort();
 }
 
-module.exports = { AUTHORS, checkRewrite, ats, bolds, properNouns, references, bookNames };
+module.exports = { AUTHORS, RECIPIENTS, checkRewrite, ats, bolds, properNouns, references, bookNames };
