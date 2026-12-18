@@ -51,13 +51,14 @@ for (const book of books) {
   snapshot = results.find((r) => r.templates_snapshot)?.templates_snapshot || snapshot;
   const file = `tn_${book}.tsv`;
   const before = fs.readFileSync(path.join(repoDir, file), 'utf8');
-  const { text, applied, tagged, stale, missing } = applyResults(before, results);
-  const problems = diffOnlyNotes(before, text, applied, lib.parseTnTsv, tagged);
+  const { text, applied, tagged, stale, switched, missing } = applyResults(before, results);
+  const problems = diffOnlyNotes(before, text, applied, lib.parseTnTsv, tagged, switched);
   if (problems.length) throw new Error(`${book}: refusing to publish, ${problems.slice(0, 5).join('; ')}`);
-  plans.push({ book, file, text, applied, tagged, stale, missing, looked: results.length });
+  plans.push({ book, file, text, applied, tagged, stale, switched, missing, looked: results.length });
 }
-for (const { book, file, text, applied, tagged, stale, missing, looked } of plans) {
+for (const { book, file, text, applied, tagged, stale, switched, missing, looked } of plans) {
   const line = `- ${book}: ${applied.length} notes rewritten of ${looked} looked at; ${tagged.length} rows tagged for a human` +
+    (switched.length ? `; ${switched.length} moved to a better-fitting issue (SupportReference changed, tagged \`${lib.REVIEW_TAGS.issue}\`)` : '') +
     (stale.length ? `; ${stale.length} left alone because the note changed on master since extract (${stale.join(', ')})` : '') +
     (missing.length ? `; ${missing.length} IDs no longer on master` : '');
   console.log(line.slice(2));
@@ -75,7 +76,7 @@ for (const { book, file, text, applied, tagged, stale, missing, looked } of plan
 const body = [
   `Rewrites old-style translation notes into the current note templates (snapshot ${snapshot}). **Review before merging. Nothing here was merged automatically.**`,
   '',
-  `Only the Note column changes, plus the Tags column where a row needs a person: \`${lib.REVIEW_TAGS.human}\` (the model or a rule was unsure, the note is unchanged or should be checked) and \`${lib.REVIEW_TAGS.at}\` (the template asks for an alternate translation the old note never had). For every book, the script checked that no other cell and no other row changed, and that each touched row's note on master still matched the text it was rewritten from.`,
+  `Only the Note column changes, plus the SupportReference of a row moved to a better-fitting issue (tagged \`${lib.REVIEW_TAGS.issue}\`), and the Tags column where a row needs a person: \`${lib.REVIEW_TAGS.human}\` (the model or a rule was unsure, the note is unchanged or should be checked) and \`${lib.REVIEW_TAGS.at}\` (the template asks for an alternate translation the old note never had). For every book, the script checked that no other cell and no other row changed, and that each touched row's note on master still matched the text it was rewritten from.`,
   `A note was rewritten only when the model's version kept every alternate translation word for word, bolded only ULT words, kept every name and scripture reference, followed its template, and passed a separate check that each piece of information in the old note is still there. Everything else is unchanged.`,
   '',
   ...lines,
@@ -88,6 +89,6 @@ if (DRY) {
   process.exit(0);
 }
 if (!total) { console.log('nothing to publish'); process.exit(0); }
-const pr = await createPR(token, 'en_tn', BRANCH, `Modernize notes to current templates: ${books.join(', ')}`, 'master', ORG, { body });
+const pr = await createPR(token, 'en_tn', BRANCH, `tn-modernize: ${books.join(', ')} AI rewrites`, 'master', ORG, { body });
 console.log(pr.success ? `PR #${pr.prNumber} open (not merged): ${pr.url}` : `PR not opened: ${pr.details}`);
 process.exit(pr.success ? 0 : 1);
