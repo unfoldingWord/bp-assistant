@@ -15,6 +15,7 @@
 import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
+import { execFileSync } from 'child_process';
 
 const require = createRequire(import.meta.url);
 const lib = require('./lib.js');
@@ -27,6 +28,10 @@ const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] 
 const skipIdx = new Set(valueFlags.flatMap((f) => { const i = argv.indexOf(f); return i >= 0 ? [i, i + 1] : []; }));
 const books = argv.filter((a, i) => !skipIdx.has(i) && /^[0-9A-Z]{3}$/.test(a));
 const DRY = argv.includes('--dry');
+// --update adds results recorded after a book was published to its existing
+// branch (rows a stopped batch left for a rerun), with no new PR. Rows already
+// rewritten on the branch no longer match their old note, so they are left alone.
+const UPDATE = argv.includes('--update');
 const ORG = flag('--org', 'unfoldingWord');
 const BRANCH = flag('--branch', `tn-modernize-${new Date().toISOString().slice(0, 10)}`);
 const REPORT = flag('--report-url', '');
@@ -37,7 +42,11 @@ if (!token && !DRY) { console.error('publish: no Door43 token (DOOR43_TOKEN); us
 if (/^AI-/.test(BRANCH)) { console.error('publish: AI-* branches are the bot\'s auto-merge lane; pick another name'); process.exit(2); }
 
 const repoDir = path.join(lib.WORK_DIR, 'en_tn-publish');
-await syncRepo(repoDir, 'en_tn', BRANCH, 'master', ORG);
+// The publish clone is single-branch (master): fetch the book's branch by name first.
+if (UPDATE && fs.existsSync(path.join(repoDir, '.git'))) {
+  execFileSync('git', ['-C', repoDir, 'fetch', '--depth', '1', 'origin', `+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}`], { stdio: 'inherit' });
+}
+await syncRepo(repoDir, 'en_tn', BRANCH, UPDATE ? BRANCH : 'master', ORG);
 
 const lines = [];
 let snapshot = '';
@@ -54,15 +63,16 @@ for (const book of books) {
   const { text, applied, tagged, stale, switched, missing } = applyResults(before, results);
   const problems = diffOnlyNotes(before, text, applied, lib.parseTnTsv, tagged, switched);
   if (problems.length) throw new Error(`${book}: refusing to publish, ${problems.slice(0, 5).join('; ')}`);
-  plans.push({ book, file, text, applied, tagged, stale, switched, missing, looked: results.length });
+  plans.push({ book, file, text, applied, tagged, stale, switched, missing, looked: results.length, same: text === before });
 }
-for (const { book, file, text, applied, tagged, stale, switched, missing, looked } of plans) {
+for (const { book, file, text, applied, tagged, stale, switched, missing, looked, same } of plans) {
   const line = `- ${book}: ${applied.length} notes rewritten of ${looked} looked at; ${tagged.length} rows tagged for a human` +
     (switched.length ? `; ${switched.length} moved to a better-fitting issue (SupportReference changed, tagged \`${lib.REVIEW_TAGS.issue}\`)` : '') +
-    (stale.length ? `; ${stale.length} left alone because the note changed on master since extract (${stale.join(', ')})` : '') +
+    (UPDATE ? '' : stale.length ? `; ${stale.length} left alone because the note changed on master since extract (${stale.join(', ')})` : '') +
     (missing.length ? `; ${missing.length} IDs no longer on master` : '');
   console.log(line.slice(2));
   lines.push(line);
+  if (UPDATE && same) { console.log(`${book}: nothing new for ${BRANCH}`); continue; }
   total += applied.length + tagged.length;
   fs.writeFileSync(path.join(repoDir, file), text);
   if (DRY || !(applied.length + tagged.length)) continue;
@@ -89,6 +99,7 @@ if (DRY) {
   process.exit(0);
 }
 if (!total) { console.log('nothing to publish'); process.exit(0); }
+if (UPDATE) { console.log(`updated ${BRANCH}; its open PR now carries these rows`); process.exit(0); }
 const pr = await createPR(token, 'en_tn', BRANCH, `tn-modernize: ${books.join(', ')} AI rewrites`, 'master', ORG, { body });
 console.log(pr.success ? `PR #${pr.prNumber} open (not merged): ${pr.url}` : `PR not opened: ${pr.details}`);
 process.exit(pr.success ? 0 : 1);
