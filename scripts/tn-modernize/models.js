@@ -39,7 +39,10 @@ function makeGuard({ limitsFile, stopPct }) {
   return async () => {
     let u;
     for (let i = 0; ; i++) {
-      try { u = read(); if (u.ageS < 1800) break; } catch (e) { u = { err: e.message }; }
+      // An unattended finish (no Claude session to refresh the file) can raise the
+      // allowed age; the last known weekly figure is still enforced below.
+      const maxAge = Number(process.env.TN_MODERNIZE_MAX_USAGE_AGE_S) || 1800;
+      try { u = read(); if (u.ageS < maxAge) break; } catch (e) { u = { err: e.message }; }
       if (i >= 10) throw new Error(`budget guard: usage file stale or unreadable (${JSON.stringify(u)}); keep a Claude session open on this account`);
       await new Promise((r) => setTimeout(r, 60000));
     }
